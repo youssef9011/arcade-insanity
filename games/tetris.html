@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Tetris</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;font-family:'Press Start 2P',monospace;overflow:hidden}
+#wrapper{text-align:center;display:flex;flex-direction:column;align-items:center}
+h1{color:#ff00ff;font-size:26px;text-shadow:0 0 20px #ff00ff,0 0 40px #ff00ff;margin-bottom:8px;letter-spacing:4px}
+#score-bar{display:flex;justify-content:space-between;width:300px;padding:5px 10px;color:#fff;font-size:9px;margin-bottom:5px}
+#score-bar span{text-shadow:0 0 10px currentColor}
+#score-bar .score{color:#0ff}
+#score-bar .high{color:#ff6}
+#game-area{display:flex;gap:15px;align-items:flex-start;position:relative}
+canvas{display:block;touch-action:none}
+#board{border:2px solid #ff00ff;box-shadow:0 0 20px #ff00ff,inset 0 0 20px rgba(255,0,255,0.1);background:#0d0d2b}
+#side{display:flex;flex-direction:column;align-items:center;gap:15px}
+#next-box{background:#0d0d2b;border:2px solid #ff00ff;box-shadow:0 0 15px #ff00ff;padding:10px}
+#next-box p{color:#fff;font-size:8px;margin-bottom:8px;text-shadow:0 0 10px #fff}
+#next-box canvas{background:transparent;border:none;box-shadow:none}
+#info{color:#fff;font-size:8px;line-height:2;text-align:left}
+#info b{color:#0ff}
+#overlay{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;pointer-events:none;z-index:10}
+#overlay.active{pointer-events:auto}
+#overlay h2{color:#fff;font-size:18px;margin-bottom:15px;text-shadow:0 0 15px #fff}
+#overlay .sub{color:#aaa;font-size:7px;margin-top:8px}
+.btn{font-family:'Press Start 2P',monospace;font-size:12px;padding:10px 24px;background:transparent;border:2px solid #ff00ff;color:#ff00ff;cursor:pointer;text-shadow:0 0 10px #ff00ff;box-shadow:0 0 15px #ff00ff;transition:.15s;margin-top:12px}
+.btn:hover{background:#ff00ff;color:#0a0a1a}
+</style>
+</head>
+<body>
+<div id="wrapper">
+<h1>TETRIS</h1>
+<div id="score-bar">
+<span class="score">SCORE: <b id="score">0</b></span>
+<span class="high">HIGH: <b id="highScore">0</b></span>
+</div>
+<div id="game-area">
+<canvas id="board" width="300" height="600"></canvas>
+<div id="overlay">
+<h2 id="overlay-title">TETRIS</h2>
+<p class="sub" id="overlay-sub">Use arrow keys to play</p>
+<button class="btn" id="actionBtn">START</button>
+</div>
+<div id="side">
+<div id="next-box">
+<p>NEXT</p>
+<canvas id="next" width="120" height="120"></canvas>
+</div>
+<div id="info">
+<div>LEVEL: <b id="level">1</b></div>
+<div>LINES: <b id="lines">0</b></div>
+</div>
+</div>
+</div>
+</div>
+<script>
+(function(){
+const COLS=10,ROWS=20,BS=30;
+const boardCanvas=document.getElementById('board'),bctx=boardCanvas.getContext('2d');
+const nextCanvas=document.getElementById('next'),nctx=nextCanvas.getContext('2d');
+const overlay=document.getElementById('overlay');
+const overlayTitle=document.getElementById('overlay-title');
+const overlaySub=document.getElementById('overlay-sub');
+const actionBtn=document.getElementById('actionBtn');
+const scoreEl=document.getElementById('score');
+const highEl=document.getElementById('highScore');
+const levelEl=document.getElementById('level');
+const linesEl=document.getElementById('lines');
+
+// pieces
+const PIECES=[
+  {shape:[[1,1,1,1]],color:'#0ff'},              // I
+  {shape:[[1,1],[1,1]],color:'#ff0'},            // O
+  {shape:[[0,1,0],[1,1,1]],color:'#a0f'},        // T
+  {shape:[[1,0,0],[1,1,1]],color:'#f80'},        // L
+  {shape:[[0,0,1],[1,1,1]],color:'#00f'},        // J
+  {shape:[[0,1,1],[1,1,0]],color:'#0f0'},        // S
+  {shape:[[1,1,0],[0,1,1]],color:'#f00'}         // Z
+];
+const PIECE_COLORS={I:'#0ff',O:'#ff0',T:'#a0f',L:'#f80',J:'#00f',S:'#0f0',Z:'#f00'};
+
+let board=[],current=null,next=null;
+let score=0,highScore=parseInt(localStorage.getItem('tetrisHigh')||'0');
+let level=1,lines=0;
+let state='start',loop=null,dropInterval=500;
+
+highEl.textContent=highScore;
+
+function createBoard(){return Array.from({length:ROWS},()=>Array(COLS).fill(0))}
+
+function randPiece(){
+  const idx=Math.floor(Math.random()*PIECES.length);
+  const p=PIECES[idx];
+  return{shape:p.shape.map(r=>[...r]),color:p.color,type:idx};
+}
+
+function spawnPiece(piece){
+  const s=piece.shape;
+  return{x:Math.floor((COLS-s[0].length)/2),y:0,shape:s,color:piece.color,type:piece.type};
+}
+
+function rotateShape(s){
+  const r=s[0].length,c=s.length;
+  return Array.from({length:r},(_,y)=>Array.from({length:c},(_,x)=>s[c-1-x][y]));
+}
+
+function valid(p,b){
+  for(let y=0;y<p.shape.length;y++)
+    for(let x=0;x<p.shape[0].length;x++)
+      if(p.shape[y][x]){
+        const nx=p.x+x,ny=p.y+y;
+        if(nx<0||nx>=COLS||ny>=ROWS||(ny>=0&&b[ny][nx]))return false;
+      }
+  return true;
+}
+
+function lockPiece(){
+  const p=current;
+  for(let y=0;y<p.shape.length;y++)
+    for(let x=0;x<p.shape[0].length;x++)
+      if(p.shape[y][x]){
+        const ny=p.y+y;
+        if(ny>=0)board[ny][p.x+x]=p.color;
+      }
+  clearLines();
+  spawnNext();
+  if(!valid(current,board))gameOver();
+}
+
+function clearLines(){
+  let cleared=0;
+  for(let y=ROWS-1;y>=0;y--){
+    if(board[y].every(c=>c!==0)){
+      board.splice(y,1);board.unshift(Array(COLS).fill(0));cleared++;y++;
+    }
+  }
+  if(cleared){
+    const pts=[0,100,300,500,800];
+    score+=pts[Math.min(cleared,4)]*level;
+    lines+=cleared;
+    level=Math.floor(lines/10)+1;
+    dropInterval=Math.max(100,500-(level-1)*30);
+    scoreEl.textContent=score;
+    levelEl.textContent=level;
+    linesEl.textContent=lines;
+    if(loop){clearInterval(loop);loop=setInterval(tick,dropInterval)}
+  }
+}
+
+function spawnNext(){
+  current=spawnPiece(next);
+  next=randPiece();
+  drawNext();
+}
+
+function hardDrop(){
+  if(!current||state!=='playing')return;
+  while(valid({...current,y:current.y+1},board))current.y++;
+  lockPiece();
+  drawBoard();
+}
+
+function tick(){
+  if(state!=='playing')return;
+  if(!current)return;
+  if(valid({...current,y:current.y+1},board)){
+    current.y++;
+    drawBoard();
+  } else {
+    lockPiece();
+    drawBoard();
+  }
+}
+
+function drawBoard(){
+  bctx.clearRect(0,0,300,600);
+  // grid
+  bctx.strokeStyle='rgba(255,0,255,0.05)';bctx.lineWidth=0.5;
+  for(let x=0;x<=COLS;x++){bctx.beginPath();bctx.moveTo(x*BS,0);bctx.lineTo(x*BS,600);bctx.stroke()}
+  for(let y=0;y<=ROWS;y++){bctx.beginPath();bctx.moveTo(0,y*BS);bctx.lineTo(300,y*BS);bctx.stroke()}
+  // ghost
+  if(current&&state==='playing'){
+    let gy=current.y;
+    while(valid({...current,y:gy+1},board))gy++;
+    const g=current.shape;
+    for(let y=0;y<g.length;y++)
+      for(let x=0;x<g[0].length;x++)
+        if(g[y][x]){
+          const nx=(current.x+x)*BS,ny=(gy+y)*BS;
+          bctx.strokeStyle=current.color;bctx.globalAlpha=0.3;
+          bctx.strokeRect(nx+1,ny+1,BS-2,BS-2);
+          bctx.globalAlpha=1;
+        }
+  }
+  // board
+  for(let y=0;y<ROWS;y++)
+    for(let x=0;x<COLS;x++)
+      if(board[y][x]){
+        bctx.fillStyle=board[y][x];
+        bctx.shadowColor=board[y][x];
+        bctx.shadowBlur=10;
+        bctx.fillRect(x*BS+1,y*BS+1,BS-2,BS-2);
+        bctx.shadowBlur=0;
+      }
+  // current
+  if(current&&state==='playing'){
+    const s=current.shape;
+    for(let y=0;y<s.length;y++)
+      for(let x=0;x<s[0].length;x++)
+        if(s[y][x]){
+          const nx=(current.x+x)*BS,ny=(current.y+y)*BS;
+          bctx.fillStyle=current.color;
+          bctx.shadowColor=current.color;
+          bctx.shadowBlur=15;
+          bctx.fillRect(nx+1,ny+1,BS-2,BS-2);
+          bctx.shadowBlur=0;
+        }
+  }
+}
+
+function drawNext(){
+  nctx.clearRect(0,0,120,120);
+  if(!next)return;
+  const s=next.shape;
+  const sz=24;
+  const ox=(120-s[0].length*sz)/2,oy=(120-s.length*sz)/2;
+  for(let y=0;y<s.length;y++)
+    for(let x=0;x<s[0].length;x++)
+      if(s[y][x]){
+        nctx.fillStyle=next.color;
+        nctx.shadowColor=next.color;
+        nctx.shadowBlur=10;
+        nctx.fillRect(ox+x*sz,oy+y*sz,sz-2,sz-2);
+        nctx.shadowBlur=0;
+      }
+}
+
+function gameOver(){
+  state='over';
+  if(loop){clearInterval(loop);loop=null}
+  if(score>highScore){highScore=score;localStorage.setItem('tetrisHigh',highScore);highEl.textContent=highScore}
+  overlayTitle.textContent='GAME OVER';
+  overlaySub.textContent='Score: '+score;
+  actionBtn.textContent='PLAY AGAIN';
+  overlay.classList.add('active');
+}
+
+function startGame(){
+  board=createBoard();
+  next=randPiece();
+  spawnNext();
+  score=0;level=1;lines=0;
+  dropInterval=500;
+  scoreEl.textContent='0';levelEl.textContent='1';linesEl.textContent='0';
+  state='playing';
+  overlay.classList.remove('active');
+  if(loop)clearInterval(loop);
+  loop=setInterval(tick,dropInterval);
+  drawBoard();
+}
+
+function showStart(){
+  state='start';
+  if(loop){clearInterval(loop);loop=null}
+  board=createBoard();
+  next=randPiece();
+  current=spawnPiece(randPiece());
+  drawBoard();drawNext();
+  overlay.classList.add('active');
+  overlayTitle.textContent='TETRIS';
+  overlaySub.textContent='Use arrow keys to play';
+  actionBtn.textContent='START';
+}
+
+// input
+document.addEventListener('keydown',e=>{
+  if(state==='start'||(state==='over'&&(e.key===' '||e.key==='Space'||e.key==='Enter'))){e.preventDefault();startGame();return}
+  if(state!=='playing'||!current)return;
+  const k=e.key.replace('Arrow','');
+  if(k==='Left'){if(valid({...current,x:current.x-1},board)){current.x--;drawBoard()}e.preventDefault()}
+  else if(k==='Right'){if(valid({...current,x:current.x+1},board)){current.x++;drawBoard()}e.preventDefault()}
+  else if(k==='Up'){
+    const rot={...current,shape:rotateShape(current.shape)};
+    if(valid(rot,board)){current.shape=rot.shape;drawBoard()}
+    e.preventDefault()
+  }
+  else if(k==='Down'){if(valid({...current,y:current.y+1},board)){current.y++;drawBoard();score++;scoreEl.textContent=score}e.preventDefault()}
+  else if(e.key===' '||e.key==='Space'){e.preventDefault();hardDrop()}
+});
+
+actionBtn.addEventListener('click',()=>{if(state!=='playing')startGame()});
+
+showStart();
+})();
+</script>
+</body>
+</html>

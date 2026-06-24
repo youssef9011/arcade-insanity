@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Pong</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;font-family:'Press Start 2P',monospace;overflow:hidden}
+#wrapper{text-align:center}
+h1{color:#0ff;font-size:28px;text-shadow:0 0 20px #0ff,0 0 40px #0ff;margin-bottom:10px;letter-spacing:4px}
+#score-bar{display:flex;justify-content:center;gap:80px;padding:5px 10px;color:#fff;font-size:14px;margin-bottom:5px}
+#score-bar .p1{color:#0ff;text-shadow:0 0 15px #0ff}
+#score-bar .p2{color:#f0f;text-shadow:0 0 15px #f0f}
+#score-bar .vs{color:#555;font-size:10px}
+canvas{display:block;margin:0 auto;border:2px solid #0ff;box-shadow:0 0 20px #0ff,inset 0 0 20px rgba(0,255,255,0.1);background:#0d0d2b;touch-action:none}
+#overlay{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;pointer-events:none}
+#overlay.active{pointer-events:auto}
+#overlay h2{color:#fff;font-size:22px;margin-bottom:15px;text-shadow:0 0 15px #fff}
+#overlay .sub{color:#aaa;font-size:8px;margin-top:8px}
+.btn{font-family:'Press Start 2P',monospace;font-size:14px;padding:12px 30px;background:transparent;border:2px solid #0ff;color:#0ff;cursor:pointer;text-shadow:0 0 10px #0ff;box-shadow:0 0 15px #0ff;transition:.15s;margin-top:15px}
+.btn:hover{background:#0ff;color:#0a0a1a}
+#game-area{position:relative;display:inline-block}
+.win-badge{font-size:40px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div id="wrapper">
+<h1>PONG</h1>
+<div id="score-bar">
+<span class="p1"><b id="p1Score">0</b></span>
+<span class="vs">VS</span>
+<span class="p2"><b id="p2Score">0</b></span>
+</div>
+<div id="game-area">
+<canvas id="gc" width="600" height="400"></canvas>
+<div id="overlay">
+<h2 id="overlay-title">PONG</h2>
+<p class="sub" id="overlay-sub">W/S or Arrow keys to move</p>
+<button class="btn" id="actionBtn">START</button>
+</div>
+</div>
+</div>
+<script>
+(function(){
+const c=document.getElementById('gc'),ctx=c.getContext('2d');
+const overlay=document.getElementById('overlay');
+const overlayTitle=document.getElementById('overlay-title');
+const overlaySub=document.getElementById('overlay-sub');
+const actionBtn=document.getElementById('actionBtn');
+const p1ScoreEl=document.getElementById('p1Score');
+const p2ScoreEl=document.getElementById('p2Score');
+const W=600,H=400,PW=12,PH=70,BS=10;
+
+let ball={x:W/2,y:H/2,vx:4,vy:3};
+let p1y=H/2-PH/2,p2y=H/2-PH/2;
+let p1Score=0,p2Score=0;
+let state='start';
+let animId=null;
+let keys={};
+
+const WIN_SCORE=5;
+
+function resetBall(dir){
+  ball={x:W/2,y:H/2,vx:dir*4,vy:(Math.random()>0.5?1:-1)*3};
+}
+
+function reset(){
+  p1y=H/2-PH/2;p2y=H/2-PH/2;
+  p1Score=0;p2Score=0;
+  p1ScoreEl.textContent='0';p2ScoreEl.textContent='0';
+  resetBall(1);
+}
+
+function update(){
+  // player movement
+  const spd=8;
+  if(keys['w']||keys['arrowup']){p1y=Math.max(0,p1y-spd)}
+  if(keys['s']||keys['arrowdown']){p1y=Math.min(H-PH,p1y+spd)}
+  // AI
+  const aiTarget=ball.y-PH/2;
+  const aiSpd=3.5;
+  if(p2y+PH/2<ball.y-5)p2y=Math.min(H-PH,p2y+aiSpd);
+  else if(p2y+PH/2>ball.y+5)p2y=Math.max(0,p2y-aiSpd);
+  // ball
+  ball.x+=ball.vx;ball.y+=ball.vy;
+  // top/bottom bounce
+  if(ball.y<=0||ball.y>=H){ball.vy=-ball.vy;ball.y=Math.max(0,Math.min(H,ball.y))}
+  // paddle collisions
+  if(ball.vx<0&&ball.x<=PW+BS&&ball.x>=PW&&ball.y>=p1y&&ball.y<=p1y+PH){
+    ball.vx=-ball.vx*1.1;
+    const hit=(ball.y-(p1y+PH/2))/(PH/2);
+    ball.vy+=hit*2;
+    ball.x=PW+BS+1;
+  }
+  if(ball.vx>0&&ball.x>=W-PW-BS&&ball.x<=W-PW&&ball.y>=p2y&&ball.y<=p2y+PH){
+    ball.vx=-ball.vx*1.1;
+    const hit=(ball.y-(p2y+PH/2))/(PH/2);
+    ball.vy+=hit*2;
+    ball.x=W-PW-BS-1;
+  }
+  // scoring
+  if(ball.x<0){p2Score++;p2ScoreEl.textContent=p2Score;if(p2Score>=WIN_SCORE){gameOver('AI');return}resetBall(1)}
+  if(ball.x>W){p1Score++;p1ScoreEl.textContent=p1Score;if(p1Score>=WIN_SCORE){gameOver('YOU');return}resetBall(-1)}
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  // center line
+  ctx.setLineDash([10,10]);ctx.strokeStyle='rgba(0,255,255,0.2)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(W/2,0);ctx.lineTo(W/2,H);ctx.stroke();
+  ctx.setLineDash([]);
+  // paddles
+  [ [0,p1y,'#0ff'],[W-PW,p2y,'#f0f'] ].forEach(([x,y,clr])=>{
+    ctx.fillStyle=clr;ctx.shadowColor=clr;ctx.shadowBlur=20;
+    ctx.fillRect(x,y,PW,PH);
+    ctx.shadowBlur=0;
+  });
+  // ball
+  ctx.beginPath();ctx.arc(ball.x,ball.y,BS,0,Math.PI*2);
+  ctx.fillStyle='#fff';ctx.shadowColor='#fff';ctx.shadowBlur=25;ctx.fill();
+  ctx.shadowBlur=0;
+}
+
+function gameOver(winner){
+  state='over';
+  cancelAnimationFrame(animId);animId=null;
+  overlayTitle.textContent=winner+' WINS!';
+  overlaySub.textContent='Final Score: '+p1Score+' - '+p2Score;
+  actionBtn.textContent='PLAY AGAIN';
+  overlay.classList.add('active');
+}
+
+function loop(){
+  if(state==='playing'){update();draw();animId=requestAnimationFrame(loop)}
+}
+
+function startGame(){
+  reset();
+  state='playing';
+  overlay.classList.remove('active');
+  if(animId)cancelAnimationFrame(animId);
+  animId=requestAnimationFrame(loop);
+  draw();
+}
+
+function showStart(){
+  state='start';
+  if(animId)cancelAnimationFrame(animId);animId=null;
+  reset();draw();
+  overlay.classList.add('active');
+  overlayTitle.textContent='PONG';
+  overlaySub.textContent='W/S or Arrow keys to move';
+  actionBtn.textContent='START';
+}
+
+document.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(state==='start'||(state==='over'&&(e.key===' '||e.key==='Space'||e.key==='Enter'))){e.preventDefault();startGame();return}
+  if(e.key===' '||e.key==='Space'||e.key==='Enter'){e.preventDefault();}
+  keys[k]=true;
+  keys[e.key.toLowerCase()]=true;
+  e.preventDefault();
+});
+document.addEventListener('keyup',e=>{
+  const k=e.key.toLowerCase();
+  keys[k]=false;
+  keys[e.key.toLowerCase()]=false;
+  e.preventDefault();
+});
+
+// touch
+let touchY=0;
+c.addEventListener('touchstart',e=>{
+  if(state==='start'||state==='over'){e.preventDefault();startGame();return}
+  touchY=e.touches[0].clientY;
+  e.preventDefault();
+},{passive:false});
+c.addEventListener('touchmove',e=>{
+  if(state!=='playing'){e.preventDefault();return}
+  const t=e.touches[0];
+  const dy=t.clientY-touchY;
+  p1y=Math.max(0,Math.min(H-PH,p1y+dy));
+  touchY=t.clientY;
+  e.preventDefault();
+},{passive:false});
+
+actionBtn.addEventListener('click',()=>{if(state!=='playing')startGame()});
+
+showStart();
+})();
+</script>
+</body>
+</html>

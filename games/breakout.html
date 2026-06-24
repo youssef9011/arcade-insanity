@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Breakout</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;font-family:'Press Start 2P',monospace;overflow:hidden}
+#wrapper{text-align:center}
+h1{color:#ff6;font-size:26px;text-shadow:0 0 20px #ff6,0 0 40px #ff6;margin-bottom:10px;letter-spacing:4px}
+#score-bar{display:flex;justify-content:space-between;width:500px;padding:5px 10px;color:#fff;font-size:10px;margin-bottom:5px}
+#score-bar span{text-shadow:0 0 10px currentColor}
+#score-bar .score{color:#ff6}
+#score-bar .lives{color:#f55}
+#score-bar .high{color:#0ff}
+canvas{display:block;margin:0 auto;border:2px solid #ff6;box-shadow:0 0 20px #ff6,inset 0 0 20px rgba(255,255,0,0.1);background:#0d0d2b;touch-action:none}
+#overlay{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;pointer-events:none}
+#overlay.active{pointer-events:auto}
+#overlay h2{color:#fff;font-size:22px;margin-bottom:15px;text-shadow:0 0 15px #fff}
+#overlay .sub{color:#aaa;font-size:8px;margin-top:8px}
+.btn{font-family:'Press Start 2P',monospace;font-size:14px;padding:12px 30px;background:transparent;border:2px solid #ff6;color:#ff6;cursor:pointer;text-shadow:0 0 10px #ff6;box-shadow:0 0 15px #ff6;transition:.15s;margin-top:15px}
+.btn:hover{background:#ff6;color:#0a0a1a}
+#game-area{position:relative;display:inline-block}
+</style>
+</head>
+<body>
+<div id="wrapper">
+<h1>BREAKOUT</h1>
+<div id="score-bar">
+<span class="score">SCORE: <b id="score">0</b></span>
+<span class="lives">LIVES: <b id="lives">3</b></span>
+<span class="high">HIGH: <b id="highScore">0</b></span>
+</div>
+<div id="game-area">
+<canvas id="gc" width="500" height="400"></canvas>
+<div id="overlay">
+<h2 id="overlay-title">BREAKOUT</h2>
+<p class="sub" id="overlay-sub">Move mouse or touch to play</p>
+<button class="btn" id="actionBtn">START</button>
+</div>
+</div>
+</div>
+<script>
+(function(){
+const c=document.getElementById('gc'),ctx=c.getContext('2d');
+const overlay=document.getElementById('overlay');
+const overlayTitle=document.getElementById('overlay-title');
+const overlaySub=document.getElementById('overlay-sub');
+const actionBtn=document.getElementById('actionBtn');
+const scoreEl=document.getElementById('score');
+const livesEl=document.getElementById('lives');
+const highEl=document.getElementById('highScore');
+const W=500,H=400;
+
+const PW=90,PH=12,BALL_R=6;
+const BRICK_W=45,BRICK_H=16,BRICK_ROWS=8,BRICK_COLS=10;
+const BRICK_GAP=3,BRICK_TOP=40;
+
+const BALL_SPEED_INIT=4;
+
+let paddle={x:W/2-PW/2,y:H-30};
+let ball={x:W/2,y:H-35,vx:4,vy:-4,stuck:true};
+let bricks=[];
+let score=0,highScore=parseInt(localStorage.getItem('breakoutHigh')||'0');
+let lives=3;
+let state='start';
+let animId=null;
+let mouseX=W/2;
+
+highEl.textContent=highScore;
+
+const BRICK_COLORS=['#f55','#f80','#ff6','#0f0','#0ff','#00f','#a0f','#f0f'];
+
+function createBricks(){
+  bricks=[];
+  for(let r=0;r<BRICK_ROWS;r++)
+    for(let c=0;c<BRICK_COLS;c++)
+      bricks.push({x:c*(BRICK_W+BRICK_GAP)+BRICK_GAP,y:BRICK_TOP+r*(BRICK_H+BRICK_GAP),w:BRICK_W,h:BRICK_H,alive:true,color:BRICK_COLORS[r%BRICK_COLORS.length]});
+}
+
+function resetBall(stuck=true){
+  ball={x:W/2,y:H-35,vx:(Math.random()>0.5?1:-1)*BALL_SPEED_INIT,vy:-BALL_SPEED_INIT,stuck};
+}
+
+function reset(){
+  paddle={x:W/2-PW/2,y:H-30};
+  resetBall(true);
+  createBricks();
+  score=0;lives=3;
+  scoreEl.textContent='0';livesEl.textContent='3';
+}
+
+function update(){
+  if(ball.stuck){
+    ball.x=paddle.x+PW/2;
+    ball.y=H-30-BALL_R;
+    return;
+  }
+  ball.x+=ball.vx;ball.y+=ball.vy;
+  // walls
+  if(ball.x<=BALL_R||ball.x>=W-BALL_R){ball.vx=-ball.vx;ball.x=Math.max(BALL_R,Math.min(W-BALL_R,ball.x))}
+  if(ball.y<=BALL_R){ball.vy=-ball.vy;ball.y=BALL_R}
+  // paddle
+  if(ball.vy>0&&ball.y>=paddle.y-BALL_R&&ball.y<=paddle.y+PH+BALL_R&&ball.x>=paddle.x-BALL_R&&ball.x<=paddle.x+PW+BALL_R){
+    const hit=(ball.x-(paddle.x+PW/2))/(PW/2);
+    const angle=hit*Math.PI/3;
+    const spd=Math.sqrt(ball.vx*ball.vx+ball.vy*ball.vy);
+    ball.vx=Math.sin(angle)*spd;
+    ball.vy=-Math.cos(angle)*spd;
+    ball.y=paddle.y-BALL_R;
+  }
+  // bricks
+  for(let i=0;i<bricks.length;i++){
+    const b=bricks[i];
+    if(!b.alive)continue;
+    if(ball.x>=b.x-BALL_R&&ball.x<=b.x+b.w+BALL_R&&ball.y>=b.y-BALL_R&&ball.y<=b.y+b.h+BALL_R){
+      b.alive=false;
+      score+=10;scoreEl.textContent=score;
+      // bounce
+      const overlapX=Math.min(ball.x-(b.x-BALL_R),(b.x+b.w+BALL_R)-ball.x);
+      const overlapY=Math.min(ball.y-(b.y-BALL_R),(b.y+b.h+BALL_R)-ball.y);
+      if(overlapX<overlapY)ball.vx=-ball.vx;
+      else ball.vy=-ball.vy;
+      // speed up
+      const spd=Math.sqrt(ball.vx*ball.vx+ball.vy*ball.vy);
+      const nSpd=Math.min(spd*1.02,8);
+      const ratio=nSpd/spd;
+      ball.vx*=ratio;ball.vy*=ratio;
+      if(!bricks.some(br=>br.alive)){win();return}
+      break;
+    }
+  }
+  // bottom
+  if(ball.y>H+BALL_R){
+    lives--;
+    livesEl.textContent=lives;
+    if(lives<=0){gameOver();return}
+    resetBall(true);
+  }
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  // bricks
+  bricks.forEach(b=>{
+    if(!b.alive)return;
+    ctx.fillStyle=b.color;
+    ctx.shadowColor=b.color;ctx.shadowBlur=12;
+    ctx.fillRect(b.x,b.y,b.w,b.h);
+  });
+  ctx.shadowBlur=0;
+  // paddle
+  ctx.fillStyle='#0ff';
+  ctx.shadowColor='#0ff';ctx.shadowBlur=20;
+  ctx.fillRect(paddle.x,paddle.y,PW,PH);
+  ctx.shadowBlur=0;
+  // ball
+  ctx.beginPath();ctx.arc(ball.x,ball.y,BALL_R,0,Math.PI*2);
+  ctx.fillStyle='#fff';ctx.shadowColor='#fff';ctx.shadowBlur=20;ctx.fill();
+  ctx.shadowBlur=0;
+}
+
+function gameOver(){
+  state='over';
+  cancelAnimationFrame(animId);animId=null;
+  if(score>highScore){highScore=score;localStorage.setItem('breakoutHigh',highScore);highEl.textContent=highScore}
+  overlayTitle.textContent='GAME OVER';
+  overlaySub.textContent='Score: '+score;
+  actionBtn.textContent='PLAY AGAIN';
+  overlay.classList.add('active');
+}
+
+function win(){
+  state='over';
+  cancelAnimationFrame(animId);animId=null;
+  if(score>highScore){highScore=score;localStorage.setItem('breakoutHigh',highScore);highEl.textContent=highScore}
+  overlayTitle.textContent='YOU WIN!';
+  overlaySub.textContent='Score: '+score;
+  actionBtn.textContent='PLAY AGAIN';
+  overlay.classList.add('active');
+}
+
+function loop(){
+  if(state==='playing'){update();draw();animId=requestAnimationFrame(loop)}
+}
+
+function startGame(){
+  reset();
+  state='playing';
+  overlay.classList.remove('active');
+  if(animId)cancelAnimationFrame(animId);
+  animId=requestAnimationFrame(loop);
+  draw();
+}
+
+function showStart(){
+  state='start';
+  if(animId)cancelAnimationFrame(animId);animId=null;
+  reset();draw();
+  overlay.classList.add('active');
+  overlayTitle.textContent='BREAKOUT';
+  overlaySub.textContent='Move mouse or touch to play';
+  actionBtn.textContent='START';
+}
+
+// mouse
+c.addEventListener('mousemove',e=>{
+  const r=c.getBoundingClientRect();
+  const x=e.clientX-r.left;
+  mouseX=x;
+  if(state==='playing'){
+    paddle.x=Math.max(0,Math.min(W-PW,x-PW/2));
+    if(ball.stuck){ball.x=paddle.x+PW/2}
+  }
+});
+
+// touch
+c.addEventListener('touchmove',e=>{
+  if(state!=='playing')return;
+  const r=c.getBoundingClientRect();
+  const x=e.touches[0].clientX-r.left;
+  paddle.x=Math.max(0,Math.min(W-PW,x-PW/2));
+  if(ball.stuck){ball.x=paddle.x+PW/2}
+  e.preventDefault();
+},{passive:false});
+
+c.addEventListener('touchstart',e=>{
+  if(state==='start'||state==='over'){e.preventDefault();startGame();return}
+  if(ball.stuck){
+    ball.vx=(Math.random()>0.5?1:-1)*BALL_SPEED_INIT;
+    ball.vy=-BALL_SPEED_INIT;
+    ball.stuck=false;
+  }
+  e.preventDefault();
+},{passive:false});
+
+// keyboard launch
+document.addEventListener('keydown',e=>{
+  if(state==='start'||(state==='over'&&(e.key===' '||e.key==='Space'||e.key==='Enter'))){e.preventDefault();startGame();return}
+  if(state==='playing'&&ball.stuck&&(e.key===' '||e.key==='Space'||e.key==='Enter')){
+    ball.vx=(Math.random()>0.5?1:-1)*BALL_SPEED_INIT;
+    ball.vy=-BALL_SPEED_INIT;
+    ball.stuck=false;
+    e.preventDefault();
+  }
+  // keyboard paddle
+  if(state==='playing'){
+    if(e.key==='ArrowLeft'){paddle.x=Math.max(0,paddle.x-20);if(ball.stuck)ball.x=paddle.x+PW/2;e.preventDefault()}
+    if(e.key==='ArrowRight'){paddle.x=Math.min(W-PW,paddle.x+20);if(ball.stuck)ball.x=paddle.x+PW/2;e.preventDefault()}
+  }
+});
+
+actionBtn.addEventListener('click',()=>{if(state!=='playing')startGame()});
+
+showStart();
+})();
+</script>
+</body>
+</html>

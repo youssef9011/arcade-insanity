@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Bubble Shooter</title>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;overflow:hidden;font-family:'Press Start 2P',monospace;user-select:none}
+.container{text-align:center;position:relative}
+h1{color:#0ff;font-size:20px;margin-bottom:8px;text-shadow:0 0 20px #0ff,0 0 40px #0ff88}
+.info{display:flex;justify-content:center;gap:30px;font-size:10px;color:#ccc;margin-bottom:6px}
+.info span{color:#0ff;text-shadow:0 0 10px #0ff}
+canvas{display:block;margin:0 auto;border:2px solid #0ff44;border-radius:8px;box-shadow:0 0 20px #0ff44,inset 0 0 20px #000}
+#restart{display:none;margin:10px auto;padding:8px 20px;font-family:'Press Start 2P',monospace;font-size:11px;background:#333;color:#fff;border:2px solid #0ff;border-radius:8px;cursor:pointer}
+#restart:hover{background:#555;box-shadow:0 0 15px #0ff}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>BUBBLE SHOOTER</h1>
+<div class="info">Score: <span id="score">0</span> &nbsp; High: <span id="high">0</span></div>
+<canvas id="game"></canvas>
+<button id="restart">PLAY AGAIN</button>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+canvas.width=400;canvas.height=520;
+const COLS=9,ROWS=10,RADIUS=16,GAP=2,TOP=40;
+const colors=['#ff3344','#3366ff','#33dd44','#ffdd33'];
+const glowColors=['#ff334488','#3366ff88','#33dd4488','#ffdd3388'];
+
+let grid=[],score=0,highScore=parseInt(localStorage.getItem('bubbleHigh'))||0;
+let shootX,shootY,shootVX,shootVY,shooting=false,aimAngle=Math.PI/2;
+let currentColor,nextColor;
+let gameOver=false,waiting=false;
+let mx=200,my=500;
+
+document.getElementById('high').textContent=highScore;
+
+function getGridPos(col,row){
+let x=col*(RADIUS*2+GAP)+RADIUS+GAP;
+if(row%2)x+=RADIUS+GAP/2;
+let y=row*(RADIUS*2+GAP)+TOP+RADIUS;
+return{x,y};
+}
+
+function initGrid(){
+grid=[];
+for(let r=0;r<ROWS;r++){
+let count=COLS-(r%2?1:0);
+grid[r]=[];
+for(let c=0;c<count;c++){
+let rand=Math.random();
+if(r<3&&rand<0.7){grid[r][c]=Math.floor(Math.random()*colors.length)}
+else if(r<5&&rand<0.4){grid[r][c]=Math.floor(Math.random()*colors.length)}
+else grid[r][c]=null;
+}
+}
+currentColor=Math.floor(Math.random()*colors.length);
+nextColor=Math.floor(Math.random()*colors.length);
+shootX=200;shootY=490;shooting=false;gameOver=false;waiting=false;
+aimAngle=Math.PI/2;
+}
+
+function getNeighbors(c,r){
+let neighbors=[];
+let odd=r%2;
+if(c>0)neighbors.push({c:c-1,r});
+if(c<grid[r].length-1)neighbors.push({c:c+1,r});
+if(r>0){
+let prevLen=grid[r-1].length;
+let offset=odd?1:0;
+if(c+offset<prevLen)neighbors.push({c:c+offset,r:r-1});
+if(c+offset-1>=0)neighbors.push({c:c+offset-1,r:r-1});
+}
+if(r<grid.length-1){
+let nextLen=grid[r+1].length;
+let nxtOffset=(r+1)%2?1:0;
+if(c+nxtOffset<nextLen)neighbors.push({c:c+nxtOffset,r:r+1});
+if(c+nxtOffset-1>=0)neighbors.push({c:c+nxtOffset-1,r:r+1});
+}
+return neighbors;
+}
+
+function findCluster(c,r,color,visited){
+let key=c+','+r;
+if(visited.has(key))return[];
+visited.add(key);
+let cluster=[{c,r}];
+for(let n of getNeighbors(c,r)){
+if(grid[n.r]&&grid[n.r][n.c]===color){
+cluster=cluster.concat(findCluster(n.c,n.r,color,visited));
+}
+}
+return cluster;
+}
+
+function removeFloating(){
+let visited=new Set();
+let attached=new Set();
+function dfs(c,r){
+let key=c+','+r;
+if(attached.has(key)||visited.has(key))return;
+visited.add(key);
+if(grid[r][c]!==null)attached.add(key);
+else visited.delete(key);
+for(let n of getNeighbors(c,r)){
+if(grid[n.r]&&grid[n.r][n.c]!==null){
+dfs(n.c,n.r);
+}
+}
+}
+for(let c=0;c<grid[0].length;c++){if(grid[0][c]!==null)dfs(c,0)}
+let removed=[];
+for(let r=0;r<grid.length;r++)for(let c=0;c<grid[r].length;c++){
+if(grid[r][c]!==null&&!attached.has(c+','+r)){removed.push({c,r});grid[r][c]=null;score+=5}
+}
+return removed;
+}
+
+function popBubble(col,row){
+let color=grid[row][col];
+let cluster=findCluster(col,row,color,new Set());
+if(cluster.length>=3){
+for(let p of cluster){grid[p.r][p.c]=null;score+=10}
+removeFloating();
+updateScore();
+return true;
+}
+return false;
+}
+
+function snapToGrid(x,y){
+let best={c:-1,r:-1},bestDist=Infinity;
+for(let r=0;r<grid.length;r++)for(let c=0;c<grid[r].length;c++){
+let pos=getGridPos(c,r);
+if(grid[r][c]!==null)continue;
+let d=Math.hypot(x-pos.x,y-pos.y);
+if(d<bestDist){bestDist=d;best={c,r};}
+}
+let pos=getGridPos(best.c,best.r);
+let d=Math.hypot(x-pos.x,y-pos.y);
+if(d<RADIUS*2+GAP)return best;
+let rowAdd=-1;
+for(let r=0;r<grid.length;r++){
+let pos2=getGridPos(0,r);
+if(y<pos2.y+RADIUS){rowAdd=r;break;}
+}
+if(rowAdd<0)rowAdd=grid.length;
+let count=COLS-(rowAdd%2?1:0);
+let bestC=0,bestDist2=Infinity;
+for(let c=0;c<count;c++){
+let pos3=getGridPos(c,rowAdd);
+if(grid[rowAdd]&&grid[rowAdd][c]!==null)continue;
+let d2=Math.hypot(x-pos3.x,y-pos3.y);
+if(d2<bestDist2){bestDist2=d2;bestC=c;}
+}
+if(rowAdd>=grid.length){grid.push(Array(count).fill(null))}
+else if(!grid[rowAdd]){grid[rowAdd]=Array(count).fill(null)}
+return{c:bestC,r:rowAdd};
+}
+
+function aim(){
+if(gameOver||shooting||waiting)return;
+let dx=mx-200,dy=my-490;
+if(Math.hypot(dx,dy)<5)return;
+let angle=Math.atan2(dy,dx);
+if(angle<-0.1)angle=-0.1;
+if(angle>Math.PI+0.1)angle=Math.PI+0.1;
+if(angle>Math.PI/2+0.1&&angle<Math.PI/2-0.1);
+aimAngle=Math.max(0.1,Math.min(Math.PI-0.1,angle));
+}
+
+function shoot(){
+if(gameOver||shooting||waiting)return;
+let speed=12;
+shootVX=Math.cos(aimAngle)*speed;
+shootVY=Math.sin(aimAngle)*speed;
+shootX=200;shootY=490;
+shooting=true;
+}
+
+function update(){
+if(gameOver)return;
+if(!shooting)return;
+shootX+=shootVX;shootY+=shootVY;
+if(shootX<RADIUS||shootX>canvas.width-RADIUS){shootVX=-shootVX;shootX=Math.max(RADIUS,Math.min(canvas.width-RADIUS,shootX))}
+let snap=snapToGrid(shootX,shootY);
+if(snap.c>=0&&snap.r>=0){
+if(!grid[snap.r]){let cnt=COLS-(snap.r%2?1:0);grid[snap.r]=Array(cnt).fill(null)}
+if(grid[snap.r][snap.c]!==null){
+snap.c++;if(snap.c>=grid[snap.r].length){snap.r++;if(!grid[snap.r]){let cnt2=COLS-(snap.r%2?1:0);grid[snap.r]=Array(cnt2).fill(null)}}
+}
+if(grid[snap.r]&&grid[snap.r][snap.c]===null){
+grid[snap.r][snap.c]=currentColor;
+waiting=true;shooting=false;
+if(popBubble(snap.c,snap.r)){currentColor=nextColor;nextColor=Math.floor(Math.random()*colors.length)}
+else{currentColor=nextColor;nextColor=Math.floor(Math.random()*colors.length)}
+updateScore();
+waiting=false;
+let bottomReached=false;
+for(let r=0;r<grid.length;r++)for(let c=0;c<grid[r].length;c++){
+if(grid[r][c]!==null){
+let pos=getGridPos(c,r);
+if(pos.y+RADIUS>=canvas.height-20){bottomReached=true}
+}
+}
+if(bottomReached){gameOver=true;document.getElementById('restart').style.display='block'}
+else{
+let pressureDrop=Math.random()<0.04;
+if(pressureDrop&&!gameOver){
+for(let r=grid.length-1;r>=0;r--){
+for(let c=grid[r].length-1;c>=0;c--){
+if(grid[r][c]!==null){
+let pr=r+1;
+let cnt=COLS-(pr%2?1:0);
+if(pr>=grid.length){for(let rr=grid.length;rr<=pr;rr++){let cc=COLS-(rr%2?1:0);grid[rr]=Array(cc).fill(null)}}
+if(!grid[pr][pr%2?cnt-1:cnt-1]!==undefined);
+if(!grid[pr]){grid[pr]=Array(cnt).fill(null)}
+let pc=c;
+let pLen=grid[pr].length;
+if(pc>=pLen)pc=pLen-1;
+if(grid[pr][pc]===null){grid[pr][pc]=grid[r][c];grid[r][c]=null}
+}
+}
+}
+}
+}
+}
+}
+}
+
+function updateScore(){
+document.getElementById('score').textContent=score;
+if(score>highScore){highScore=score;localStorage.setItem('bubbleHigh',highScore);document.getElementById('high').textContent=highScore}
+}
+
+function draw(){
+ctx.fillStyle='#0a0a1a';ctx.fillRect(0,0,canvas.width,canvas.height);
+for(let r=0;r<grid.length;r++)for(let c=0;c<grid[r].length;c++){
+if(grid[r][c]!==null){
+let pos=getGridPos(c,r);
+let ci=grid[r][c];
+ctx.beginPath();ctx.arc(pos.x,pos.y,RADIUS,0,Math.PI*2);
+ctx.fillStyle=colors[ci];
+ctx.shadowColor=glowColors[ci];ctx.shadowBlur=15;
+ctx.fill();ctx.shadowBlur=0;
+ctx.strokeStyle='#ffffff44';ctx.lineWidth=1;ctx.stroke();
+}
+}
+if(shooting){
+ctx.beginPath();ctx.arc(shootX,shootY,RADIUS,0,Math.PI*2);
+ctx.fillStyle=colors[currentColor];
+ctx.shadowColor=glowColors[currentColor];ctx.shadowBlur=15;
+ctx.fill();ctx.shadowBlur=0;
+}
+ctx.beginPath();ctx.arc(200,490,RADIUS,0,Math.PI*2);
+ctx.fillStyle=colors[currentColor];
+ctx.shadowColor=glowColors[currentColor];ctx.shadowBlur=20;
+ctx.fill();ctx.shadowBlur=0;
+ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+ctx.fillStyle='#888';ctx.font='10px "Press Start 2P",monospace';ctx.textAlign='center';
+ctx.fillText('NEXT',200,478);
+if(!shooting&&!gameOver){
+ctx.beginPath();ctx.moveTo(200,490);ctx.lineTo(200+Math.cos(aimAngle)*60,490+Math.sin(aimAngle)*60);
+ctx.strokeStyle='#ffffff44';ctx.lineWidth=1;ctx.stroke();
+}
+if(gameOver){
+ctx.fillStyle='#000000aa';ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.fillStyle='#ff3344';ctx.font='20px "Press Start 2P",monospace';ctx.textAlign='center';
+ctx.shadowColor='#ff3344';ctx.shadowBlur=20;
+ctx.fillText('GAME OVER',200,250);
+ctx.shadowBlur=0;
+}
+}
+
+function loop(){update();draw();requestAnimationFrame(loop)}
+
+canvas.addEventListener('mousemove',e=>{let r=canvas.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;aim()});
+canvas.addEventListener('click',e=>{let r=canvas.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;aim();shoot()});
+canvas.addEventListener('touchmove',e=>{e.preventDefault();let t=e.touches[0],r=canvas.getBoundingClientRect();mx=t.clientX-r.left;my=t.clientY-r.top;aim()},{passive:false});
+canvas.addEventListener('touchend',e=>{e.preventDefault();shoot()},{passive:false});
+
+document.getElementById('restart').addEventListener('click',()=>{
+document.getElementById('restart').style.display='none';score=0;updateScore();initGrid();
+});
+
+initGrid();loop();
+</script>
+</body>
+</html>

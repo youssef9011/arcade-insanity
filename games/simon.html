@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Simon Says</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;font-family:'Press Start 2P',monospace;min-height:100vh;display:flex;justify-content:center;align-items:center;color:#fff;overflow:hidden}
+.container{text-align:center;padding:20px;max-width:450px;width:100%}
+h1{font-size:22px;color:#ff00ff;text-shadow:0 0 10px #ff00ff,0 0 20px #ff00ff,0 0 40px #ff00ff;margin-bottom:12px}
+.stats{display:flex;justify-content:space-between;margin-bottom:15px;font-size:10px;color:#aaa}
+.stats span{color:#0ff;text-shadow:0 0 5px #0ff}
+.game-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:350px;margin:0 auto;aspect-ratio:1}
+.pad{border-radius:15px;cursor:pointer;transition:filter .1s;position:relative;border:3px solid rgba(255,255,255,.1);user-select:none;-webkit-tap-highlight-color:transparent}
+.pad::after{content:'';position:absolute;top:5px;left:5px;right:5px;bottom:5px;border-radius:10px;background:rgba(255,255,255,.05)}
+.pad.active{filter:brightness(2);transform:scale(1.02)}
+.pad.green{background:#00c800;box-shadow:inset 0 0 30px rgba(0,200,0,.3)}
+.pad.red{background:#c80000;box-shadow:inset 0 0 30px rgba(200,0,0,.3)}
+.pad.blue{background:#0000c8;box-shadow:inset 0 0 30px rgba(0,0,200,.3)}
+.pad.yellow{background:#c8c800;box-shadow:inset 0 0 30px rgba(200,200,0,.3)}
+.pad.green.active{box-shadow:0 0 40px #00ff00,0 0 80px #00ff00,inset 0 0 30px rgba(0,255,0,.5)}
+.pad.red.active{box-shadow:0 0 40px #ff0000,0 0 80px #ff0000,inset 0 0 30px rgba(255,0,0,.5)}
+.pad.blue.active{box-shadow:0 0 40px #0000ff,0 0 80px #0000ff,inset 0 0 30px rgba(0,0,255,.5)}
+.pad.yellow.active{box-shadow:0 0 40px #ffff00,0 0 80px #ffff00,inset 0 0 30px rgba(255,255,0,.5)}
+.center-circle{position:relative;width:80px;height:80px;border-radius:50%;background:#0a0a1a;border:4px solid #333;margin:-40px auto 0;z-index:2;display:flex;align-items:center;justify-content:center;font-size:10px;color:#aaa}
+.btn{background:linear-gradient(135deg,#ff00ff,#00ffff);border:none;color:#0a0a1a;font-family:'Press Start 2P',monospace;font-size:11px;padding:10px 25px;border-radius:8px;cursor:pointer;transition:all .3s;margin-top:15px}
+.btn:hover{transform:scale(1.05);box-shadow:0 0 20px #ff00ff,0 0 40px #00ffff}
+.game-over{display:none}
+.game-over.show{display:block}
+.overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(10,10,26,.88);z-index:10;justify-content:center;align-items:center;flex-direction:column}
+.overlay.show{display:flex}
+.overlay h2{font-size:28px;margin-bottom:15px;color:#ff4444;text-shadow:0 0 20px #ff4444}
+.overlay p{font-size:10px;margin-bottom:8px;color:#aaa;line-height:2}
+.final-score{color:#ff0;text-shadow:0 0 10px #ff0;font-size:14px;margin:10px 0}
+.round-text{font-size:12px;color:#0ff;text-shadow:0 0 8px #0ff;margin-top:10px;min-height:30px}
+.status-text{font-size:9px;color:#888;margin-top:5px;min-height:20px}
+@media(max-width:450px){h1{font-size:18px}.game-grid{gap:8px}.pad{border-radius:12px}.center-circle{width:60px;height:60px;margin:-30px auto 0;font-size:8px}.stats{font-size:8px}.btn{font-size:9px;padding:8px 18px}}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>SIMON</h1>
+  <div class="stats">
+    <div>SCORE: <span id="score">0</span></div>
+    <div>BEST: <span id="highScore">0</span></div>
+  </div>
+  <div class="game-grid" id="gameGrid">
+    <div class="pad green" data-color="green"></div>
+    <div class="pad red" data-color="red"></div>
+    <div class="pad yellow" data-color="yellow"></div>
+    <div class="pad blue" data-color="blue"></div>
+  </div>
+  <div class="center-circle">SIMON</div>
+  <div class="round-text" id="roundText">PRESS START</div>
+  <div class="status-text" id="statusText"></div>
+  <button class="btn" id="startBtn">START</button>
+  <div class="overlay" id="overlay">
+    <h2>GAME OVER</h2>
+    <div class="final-score" id="finalScore">Round: 0</div>
+    <p id="overlayMsg"></p>
+    <button class="btn" id="restartBtn">TRY AGAIN</button>
+  </div>
+</div>
+<script>
+(function(){
+const pads = document.querySelectorAll('.pad');
+const scoreEl = document.getElementById('score');
+const highScoreEl = document.getElementById('highScore');
+const roundText = document.getElementById('roundText');
+const statusText = document.getElementById('statusText');
+const overlay = document.getElementById('overlay');
+const finalScoreEl = document.getElementById('finalScore');
+const overlayMsg = document.getElementById('overlayMsg');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+
+const colors = ['green','red','yellow','blue'];
+let sequence = [];
+let playerSeq = [];
+let round = 0;
+let isPlaying = false;
+let isInputLocked = false;
+let speed = 800;
+
+function getHighScore(){return parseInt(localStorage.getItem('simon_highscore')||'0')}
+function setHighScore(v){localStorage.setItem('simon_highscore',v)}
+function updateHighScore(){highScoreEl.textContent=getHighScore()}
+
+function flashPad(color){
+  const pad = document.querySelector(`.pad.${color}`);
+  pad.classList.add('active');
+  setTimeout(()=>pad.classList.remove('active'),speed/2);
+}
+
+function playSequence(){
+  isInputLocked = true;
+  statusText.textContent = 'Watch...';
+  let i = 0;
+  const interval = setInterval(()=>{
+    if(i>=sequence.length){
+      clearInterval(interval);
+      isInputLocked = false;
+      playerSeq = [];
+      statusText.textContent = 'Your turn!';
+      return;
+    }
+    flashPad(sequence[i]);
+    i++;
+  },speed+100);
+}
+
+function nextRound(){
+  round++;
+  scoreEl.textContent = round-1;
+  roundText.textContent = `ROUND ${round}`;
+  const rand = colors[Math.floor(Math.random()*4)];
+  sequence.push(rand);
+  speed = Math.max(200,800-round*15);
+  setTimeout(()=>playSequence(),400);
+}
+
+function handlePadClick(e){
+  if(!isPlaying||isInputLocked) return;
+  const pad = e.currentTarget;
+  const color = pad.dataset.color;
+  pad.classList.add('active');
+  setTimeout(()=>pad.classList.remove('active'),200);
+  playerSeq.push(color);
+  const idx = playerSeq.length-1;
+  if(playerSeq[idx]!==sequence[idx]){
+    gameOver();
+    return;
+  }
+  if(playerSeq.length===sequence.length){
+    isInputLocked = true;
+    statusText.textContent = 'Correct!';
+    setTimeout(()=>nextRound(),500);
+  }
+}
+
+function gameOver(){
+  isPlaying = false;
+  isInputLocked = true;
+  const finalRound = round-1;
+  const best = getHighScore();
+  if(finalRound>best){
+    setHighScore(finalRound);
+    updateHighScore();
+  }
+  finalScoreEl.textContent = `Round: ${finalRound}`;
+  overlayMsg.textContent = finalRound>best?'NEW HIGH SCORE!':'';
+  overlay.classList.add('show');
+}
+
+function startGame(){
+  overlay.classList.remove('show');
+  sequence = [];
+  playerSeq = [];
+  round = 0;
+  speed = 800;
+  isPlaying = true;
+  isInputLocked = false;
+  scoreEl.textContent = '0';
+  roundText.textContent = 'GET READY';
+  statusText.textContent = '';
+  setTimeout(()=>nextRound(),500);
+}
+
+pads.forEach(p=>p.addEventListener('click',handlePadClick));
+pads.forEach(p=>p.addEventListener('touchstart',function(e){e.preventDefault();handlePadClick(e)}));
+startBtn.addEventListener('click',startGame);
+restartBtn.addEventListener('click',startGame);
+updateHighScore();
+})();
+</script>
+</body>
+</html>

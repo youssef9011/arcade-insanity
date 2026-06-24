@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Racing</title>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;overflow:hidden;font-family:'Press Start 2P',monospace;user-select:none}
+.container{text-align:center}
+h1{color:#ff6600;font-size:20px;margin-bottom:8px;text-shadow:0 0 20px #ff6600,0 0 40px #ff660088}
+.info{display:flex;justify-content:center;gap:30px;font-size:10px;color:#ccc;margin-bottom:4px}
+.info span{color:#ff6600;text-shadow:0 0 10px #ff6600}
+canvas{display:block;margin:0 auto;border:2px solid #ff660088;border-radius:8px;box-shadow:0 0 20px #ff660044}
+#msg{color:#fff;font-size:10px;margin:6px 0;min-height:16px;text-shadow:0 0 10px #fff}
+#restart{display:none;margin:8px auto;padding:8px 20px;font-family:'Press Start 2P',monospace;font-size:11px;background:#333;color:#fff;border:2px solid #ff6600;border-radius:8px;cursor:pointer}
+#restart:hover{background:#555;box-shadow:0 0 15px #ff6600}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>RACING</h1>
+<div class="info">Score: <span id="score">0</span> &nbsp; High: <span id="high">0</span></div>
+<canvas id="game"></canvas>
+<div id="msg">← → or A D to steer</div>
+<button id="restart">PLAY AGAIN</button>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+canvas.width=300;canvas.height=500;
+const LANE_COUNT=3,LANE_W=70,ROAD_L=20,ROAD_R=280;
+const CAR_W=50,CAR_H=90;
+let playerLane=1,playerY=390;
+let enemies=[],score=0,highScore=parseInt(localStorage.getItem('racingHigh'))||0;
+let speed=3,baseSpeed=3,state='playing';
+let laneOffset=0;
+let keys={};
+let gameInterval;
+
+document.getElementById('high').textContent=highScore;
+
+function getLaneX(lane){return ROAD_L+LANE_W*lane+(LANE_W-CAR_W)/2}
+
+function spawnEnemy(){
+let lane=Math.floor(Math.random()*LANE_COUNT);
+let x=getLaneX(lane);
+let overlap=false;
+for(let e of enemies){if(e.lane===lane&&e.y<100){overlap=true;break}}
+if(!overlap)enemies.push({x,y:-CAR_H-20,lane,passed:false});
+}
+
+function init(){
+playerLane=1;playerY=390;
+enemies=[];score=0;speed=baseSpeed;laneOffset=0;
+state='playing';
+document.getElementById('score').textContent='0';
+document.getElementById('msg').textContent='← → or A D to steer';
+document.getElementById('restart').style.display='none';
+}
+
+function update(){
+if(state!=='playing')return;
+if(keys['ArrowLeft']||keys['a']||keys['A']){playerLane=Math.max(0,playerLane-1)}
+if(keys['ArrowRight']||keys['d']||keys['D']){playerLane=Math.min(LANE_COUNT-1,playerLane+1)}
+laneOffset+=speed;
+if(laneOffset>40)laneOffset-=40;
+speed=baseSpeed+Math.floor(score/50)*0.3;
+if(speed>8)speed=8;
+if(Math.random()<0.02+score/5000){spawnEnemy()}
+let px=getLaneX(playerLane);
+for(let i=enemies.length-1;i>=0;i--){
+enemies[i].y+=speed;
+if(enemies[i].y>canvas.height+20){enemies.splice(i,1);continue}
+if(!enemies[i].passed&&enemies[i].y>playerY+60){enemies[i].passed=true;score++;document.getElementById('score').textContent=score;if(score>highScore){highScore=score;localStorage.setItem('racingHigh',highScore);document.getElementById('high').textContent=highScore}}
+let e=enemies[i];
+if(e.y+CAR_H>playerY+10&&e.y<playerY+CAR_H-10&&Math.abs(px-e.x)<CAR_W-10){
+state='gameover';
+document.getElementById('msg').textContent='Crash! Score: '+score;
+document.getElementById('restart').style.display='block';
+}
+}
+if(state==='playing')document.getElementById('score').textContent=score;
+render();
+}
+
+function drawRoad(){
+ctx.fillStyle='#1a1a2e';ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.fillStyle='#333344';ctx.fillRect(ROAD_L,0,ROAD_R-ROAD_L,canvas.height);
+ctx.strokeStyle='#ff660088';ctx.lineWidth=2;ctx.shadowColor='#ff6600';ctx.shadowBlur=5;
+ctx.beginPath();ctx.moveTo(ROAD_L,0);ctx.lineTo(ROAD_L,canvas.height);ctx.stroke();
+ctx.beginPath();ctx.moveTo(ROAD_R,0);ctx.lineTo(ROAD_R,canvas.height);ctx.stroke();
+ctx.shadowBlur=0;
+ctx.strokeStyle='#ffff44';ctx.lineWidth=2;ctx.setLineDash([20,20]);
+ctx.shadowColor='#ffff44';ctx.shadowBlur=8;
+for(let i=-1;i<3;i++){
+let y=(laneOffset+i*40)%80-40;
+ctx.beginPath();ctx.moveTo(ROAD_L+LANE_W,y);ctx.lineTo(ROAD_L+LANE_W,y+20);ctx.stroke();
+ctx.beginPath();ctx.moveTo(ROAD_R-LANE_W,y);ctx.lineTo(ROAD_R-LANE_W,y+20);ctx.stroke();
+}
+ctx.shadowBlur=0;ctx.setLineDash([]);
+}
+
+function drawCar(x,y,w,h,color,glow){
+ctx.shadowColor=glow;ctx.shadowBlur=15;
+ctx.fillStyle=color;
+ctx.beginPath();
+ctx.moveTo(x+w/2,y);ctx.lineTo(x+w-8,y+h/4);ctx.lineTo(x+w-4,y+h-4);ctx.lineTo(x+4,y+h-4);ctx.lineTo(x+8,y+h/4);
+ctx.closePath();ctx.fill();
+ctx.fillStyle='#88ffff88';ctx.fillRect(x+10,y+8,8,12);ctx.fillRect(x+w-18,y+8,8,12);
+ctx.shadowBlur=0;
+}
+
+function render(){
+drawRoad();
+let px=getLaneX(playerLane);
+drawCar(px,playerY,CAR_W,CAR_H,'#ff4444','#ff4444');
+for(let e of enemies){
+let colors=['#44aaff','#ffaa44','#44ff88','#ff44aa'];
+drawCar(e.x,e.y,CAR_W,CAR_H,colors[Math.floor(Math.random()*colors.length)],'#ffffff44');
+}
+if(state==='gameover'){
+ctx.fillStyle='#000000aa';ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.fillStyle='#ff6600';ctx.font='18px "Press Start 2P",monospace';ctx.textAlign='center';
+ctx.shadowColor='#ff6600';ctx.shadowBlur=30;
+ctx.fillText('CRASH!',150,220);
+ctx.shadowBlur=0;
+}
+}
+
+document.addEventListener('keydown',e=>{keys[e.key]=true;if(e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key===' '||e.key==='Space')e.preventDefault()});
+document.addEventListener('keyup',e=>{keys[e.key]=false});
+
+canvas.addEventListener('touchstart',e=>{
+let rect=canvas.getBoundingClientRect();
+let x=e.touches[0].clientX-rect.left;
+if(x<canvas.width/2){keys['ArrowLeft']=true;setTimeout(()=>keys['ArrowLeft']=false,150)}
+else{keys['ArrowRight']=true;setTimeout(()=>keys['ArrowRight']=false,150)}
+});
+
+document.getElementById('restart').addEventListener('click',()=>{init()});
+
+init();
+setInterval(update,1000/60);
+</script>
+</body>
+</html>

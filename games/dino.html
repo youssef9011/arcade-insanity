@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Dino Runner</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;font-family:'Press Start 2P',monospace;min-height:100vh;display:flex;justify-content:center;align-items:center;color:#fff;overflow:hidden;user-select:none}
+.container{text-align:center;padding:20px;max-width:600px;width:100%}
+h1{font-size:24px;color:#00ff88;text-shadow:0 0 10px #00ff88,0 0 20px #00ff88,0 0 40px #00ff88;margin-bottom:10px}
+.stats{display:flex;justify-content:space-between;margin-bottom:10px;font-size:10px;color:#aaa}
+.stats span{color:#0ff;text-shadow:0 0 5px #0ff}
+.game-area{position:relative;width:100%;max-width:560px;height:200px;margin:0 auto;background:linear-gradient(to bottom,#0a0a1a 65%,#1a1a2e 65%,#1a1a2e 100%);border:2px solid #333;border-radius:8px;overflow:hidden}
+.ground{position:absolute;bottom:0;left:0;right:0;height:4px;background:#555;z-index:2}
+.ground-line{position:absolute;bottom:0;left:0;right:0;height:2px;background:repeating-linear-gradient(90deg,#555 0,#555 15px,transparent 15px,transparent 30px);z-index:2;animation:scrollGround .2s linear infinite}
+@keyframes scrollGround{0%{transform:translateX(0)}100%{transform:translateX(-30px)}}
+.dino{position:absolute;bottom:4px;left:40px;width:24px;height:40px;z-index:3;transition:bottom .1s}
+.dino.body{background:#00ff88;border-radius:4px 4px 2px 2px;box-shadow:0 0 8px #00ff88}
+.dino .eye{position:absolute;top:8px;right:4px;width:6px;height:6px;background:#0a0a1a;border-radius:50%}
+.dino .mouth{position:absolute;top:18px;right:2px;width:4px;height:2px;background:#0a0a1a}
+.cactus{position:absolute;bottom:4px;width:12px;height:30px;background:#33aa33;border-radius:3px 3px 1px 1px;z-index:3;box-shadow:0 0 6px #33aa33}
+.cactus::before{content:'';position:absolute;top:-4px;left:-3px;width:5px;height:8px;background:#33aa33;border-radius:2px}
+.cactus::after{content:'';position:absolute;top:4px;right:-3px;width:4px;height:6px;background:#33aa33;border-radius:2px}
+.dino.jump{animation:jump .5s ease-out}
+@keyframes jump{0%{bottom:4px}40%{bottom:100px}100%{bottom:4px}}
+.score-display{font-size:14px;color:#fff;margin-top:10px;min-height:24px}
+.status-text{font-size:10px;color:#888;margin-top:5px;min-height:20px}
+.btn{background:linear-gradient(135deg,#00ff88,#00ffff);border:none;color:#0a0a1a;font-family:'Press Start 2P',monospace;font-size:12px;padding:12px 30px;border-radius:8px;cursor:pointer;transition:all .3s;margin-top:12px}
+.btn:hover{transform:scale(1.05);box-shadow:0 0 20px #00ff88,0 0 40px #00ffff}
+.overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(10,10,26,.88);z-index:10;justify-content:center;align-items:center;flex-direction:column}
+.overlay.show{display:flex}
+.overlay h2{font-size:28px;margin-bottom:15px;color:#ff4444;text-shadow:0 0 20px #ff4444}
+.overlay p{font-size:10px;margin-bottom:8px;color:#aaa;line-height:2}
+.final-score{color:#ff0;text-shadow:0 0 10px #ff0;font-size:16px;margin:10px 0}
+@media(max-width:450px){h1{font-size:18px}.game-area{height:160px}.dino{width:20px;height:34px}.stats{font-size:8px}.btn{font-size:10px;padding:10px 20px}@keyframes jump{0%{bottom:4px}40%{bottom:80px}100%{bottom:4px}}}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>DINO RUN</h1>
+  <div class="stats">
+    <div>SCORE: <span id="score">0</span></div>
+    <div>HI: <span id="highScore">0</span></div>
+  </div>
+  <div class="game-area" id="gameArea">
+    <div class="ground"></div>
+    <div class="ground-line" id="groundLine"></div>
+    <div class="dino body" id="dino">
+      <div class="eye"></div>
+      <div class="mouth"></div>
+    </div>
+  </div>
+  <div class="score-display" id="scoreDisplay"></div>
+  <div class="status-text" id="statusText">Press SPACE or tap to start</div>
+  <button class="btn" id="startBtn">START</button>
+  <div class="overlay" id="overlay">
+    <h2>GAME OVER</h2>
+    <div class="final-score" id="finalScore">Score: 0</div>
+    <p id="overlayMsg"></p>
+    <button class="btn" id="restartBtn">PLAY AGAIN</button>
+  </div>
+</div>
+<script>
+(function(){
+const dino = document.getElementById('dino');
+const gameArea = document.getElementById('gameArea');
+const scoreEl = document.getElementById('score');
+const highScoreEl = document.getElementById('highScore');
+const scoreDisplay = document.getElementById('scoreDisplay');
+const statusText = document.getElementById('statusText');
+const groundLine = document.getElementById('groundLine');
+const overlay = document.getElementById('overlay');
+const finalScoreEl = document.getElementById('finalScore');
+const overlayMsg = document.getElementById('overlayMsg');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+
+let isPlaying = false;
+let isJumping = false;
+let score = 0;
+let speed = 5;
+let gameLoop = null;
+let cactusSpawn = null;
+let obstacles = [];
+let groundSpeed = 30;
+let frameId = null;
+
+function getHighScore(){return parseInt(localStorage.getItem('dino_highscore')||'0')}
+function setHighScore(v){localStorage.setItem('dino_highscore',v)}
+function updateHighScore(){highScoreEl.textContent=getHighScore()}
+
+function jump(){
+  if(!isPlaying||isJumping) return;
+  isJumping = true;
+  dino.classList.add('jump');
+  setTimeout(()=>{
+    dino.classList.remove('jump');
+    isJumping = false;
+  },500);
+}
+
+function createCactus(){
+  if(!isPlaying) return;
+  const cactus = document.createElement('div');
+  cactus.className = 'cactus';
+  cactus.style.left = '560px';
+  cactus.style.height = (28+Math.floor(Math.random()*12))+'px';
+  gameArea.appendChild(cactus);
+  obstacles.push(cactus);
+}
+
+function checkCollision(dinoRect, cactusRect){
+  const shrink = 4;
+  return !(dinoRect.right-shrink<cactusRect.left+shrink||
+           dinoRect.left+shrink>cactusRect.right-shrink||
+           dinoRect.bottom-shrink<cactusRect.top+shrink||
+           dinoRect.top+shrink>cactusRect.bottom-shrink);
+}
+
+function updateGame(){
+  if(!isPlaying) return;
+  score++;
+  scoreEl.textContent = score;
+  speed = 5 + Math.floor(score/100);
+  groundSpeed = 30 + Math.floor(score/50);
+  groundLine.style.animationDuration = (200/groundSpeed)+'s';
+  for(let i=obstacles.length-1;i>=0;i--){
+    const c = obstacles[i];
+    const left = parseFloat(c.style.left);
+    c.style.left = (left-speed)+'px';
+    if(left<-20){
+      c.remove();
+      obstacles.splice(i,1);
+      continue;
+    }
+    const dinoRect = dino.getBoundingClientRect();
+    const cactusRect = c.getBoundingClientRect();
+    if(checkCollision(dinoRect,cactusRect)){
+      endGame();
+      return;
+    }
+  }
+  frameId = requestAnimationFrame(updateGame);
+}
+
+function startGame(){
+  overlay.classList.remove('show');
+  obstacles.forEach(o=>o.remove());
+  obstacles = [];
+  score = 0;
+  speed = 5;
+  groundSpeed = 30;
+  isPlaying = true;
+  isJumping = false;
+  dino.classList.remove('jump');
+  scoreEl.textContent = '0';
+  scoreDisplay.textContent = '';
+  statusText.textContent = 'Running...';
+  groundLine.style.animationDuration = (200/groundSpeed)+'s';
+  if(cactusSpawn) clearInterval(cactusSpawn);
+  cactusSpawn = setInterval(createCactus,1200-Math.min(600,score/2));
+  startBtn.textContent = 'PLAYING...';
+  startBtn.disabled = true;
+  if(frameId) cancelAnimationFrame(frameId);
+  frameId = requestAnimationFrame(updateGame);
+}
+
+function endGame(){
+  isPlaying = false;
+  clearInterval(cactusSpawn);
+  if(frameId) cancelAnimationFrame(frameId);
+  const best = getHighScore();
+  if(score>best){
+    setHighScore(score);
+    updateHighScore();
+    overlayMsg.textContent = 'NEW HIGH SCORE!';
+  } else {
+    overlayMsg.textContent = '';
+  }
+  finalScoreEl.textContent = `Score: ${score}`;
+  overlay.classList.add('show');
+  statusText.textContent = 'Game Over!';
+  startBtn.textContent = 'START';
+  startBtn.disabled = false;
+}
+
+document.addEventListener('keydown',(e)=>{
+  if(e.code==='Space'||e.code==='ArrowUp'){
+    e.preventDefault();
+    jump();
+  }
+});
+document.addEventListener('click',jump);
+gameArea.addEventListener('touchstart',function(e){e.preventDefault();jump()});
+startBtn.addEventListener('click',startGame);
+restartBtn.addEventListener('click',startGame);
+updateHighScore();
+})();
+</script>
+</body>
+</html>

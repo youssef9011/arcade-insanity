@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Flappy Bird</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;overflow:hidden;font-family:'Press Start 2P',monospace}
+#wrapper{text-align:center;position:relative}
+h1{color:#ff0;font-size:24px;margin-bottom:10px;text-shadow:0 0 10px #ff0,0 0 20px #ff0}
+canvas{display:block;margin:0 auto;border:2px solid #ff0;box-shadow:0 0 20px rgba(255,255,0,.3),inset 0 0 20px rgba(255,255,0,.1);background:#0a0a1a}
+#ui{display:flex;justify-content:space-between;align-items:center;padding:10px 5px;color:#ff0;font-size:10px}
+#ui span{text-shadow:0 0 5px #ff0}
+#overlay{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;z-index:10;pointer-events:none}
+#overlay.active{pointer-events:auto}
+#overlay h2{color:#fff;font-size:20px;margin-bottom:15px;text-shadow:0 0 10px #fff}
+#overlay p{color:#aaa;font-size:8px;margin-bottom:20px;line-height:2}
+#overlay button{font-family:'Press Start 2P',monospace;font-size:12px;padding:12px 30px;background:0 0;color:#ff0;border:2px solid #ff0;cursor:pointer;text-shadow:0 0 5px #ff0;box-shadow:0 0 10px rgba(255,255,0,.3);transition:.2s}
+#overlay button:hover{background:#ff0;color:#0a0a1a;box-shadow:0 0 20px #ff0}
+</style>
+</head>
+<body>
+<div id="wrapper">
+<h1>FLAPPY BIRD</h1>
+<div id="ui">
+<span id="score">SCORE: 0</span>
+<span></span>
+<span id="hi-score">HI: 0</span>
+</div>
+<canvas id="game" width="400" height="600"></canvas>
+<div id="overlay">
+<h2 id="title">FLAPPY BIRD</h2>
+<p id="info">SPACE / Click / Tap to Flap</p>
+<button id="btn">START GAME</button>
+</div>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const W=400,H=600;
+const scoreEl=document.getElementById('score'),hiEl=document.getElementById('hi-score');
+const overlay=document.getElementById('overlay'),titleEl=document.getElementById('title'),infoEl=document.getElementById('info'),btnEl=document.getElementById('btn');
+
+let state='start',score=0,hiScore=parseInt(localStorage.getItem('flappyHi'))||0;
+let bird,pipes={list:[],gap:140,spacing:220,speed:3},pipeTimer=0,animFrame,frameCount=0;
+
+class Bird{constructor(){this.x=80;this.y=250;this.vy=0;this.r=14;this.angle=0;this.alive=true}
+reset(){this.x=80;this.y=250;this.vy=0;this.angle=0;this.alive=true}
+flap(){if(!this.alive)return;this.vy=-7}
+update(){
+if(!this.alive)return;
+this.vy+=0.45;this.y+=this.vy;
+this.angle=Math.max(-0.5,Math.min(1.5,this.vy*0.1));
+if(this.y>H-60){this.y=H-60;this.alive=false;die()}
+if(this.y<0){this.y=0;this.vy=0}
+}
+draw(){
+if(!this.alive&&state!=='gameover')return;
+ctx.save();ctx.translate(this.x,this.y);ctx.rotate(this.angle);
+ctx.fillStyle='#ff0';ctx.shadowColor='#ff0';ctx.shadowBlur=15;
+ctx.beginPath();ctx.ellipse(0,0,16,12,0,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#fff';ctx.shadowBlur=0;
+ctx.beginPath();ctx.arc(8,-4,4,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#000';ctx.beginPath();ctx.arc(9,-4,2,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#f80';ctx.shadowColor='#f80';ctx.shadowBlur=5;
+ctx.beginPath();ctx.moveTo(12,2);ctx.lineTo(18,0);ctx.lineTo(12,-2);ctx.fill();
+ctx.restore();ctx.shadowBlur=0;
+}}
+
+class Pipe{constructor(x){
+this.x=x;this.topH=60+Math.random()*(H-pipes.gap-160);this.passed=false;this.w=50}
+update(){this.x-=pipes.speed}
+draw(){const bottomY=this.topH+pipes.gap;
+ctx.fillStyle='#0f0';ctx.shadowColor='#0f0';ctx.shadowBlur=12;
+ctx.fillRect(this.x,0,this.w,this.topH);
+ctx.fillRect(this.x,bottomY,this.w,H-bottomY);
+ctx.fillStyle='#090';ctx.shadowBlur=8;
+ctx.fillRect(this.x-4,this.topH-30,this.w+8,30);
+ctx.fillRect(this.x-4,bottomY,this.w+8,30);
+ctx.shadowBlur=0;
+}
+off(){return this.x<-60}
+}
+
+function spawnPipe(){
+pipes.list.push(new Pipe(W+50));
+}
+
+function die(){
+if(score>hiScore){hiScore=score;localStorage.setItem('flappyHi',hiScore)}
+state='gameover';
+titleEl.textContent='GAME OVER';
+infoEl.innerHTML=`Score: ${score}`;
+btnEl.textContent='PLAY AGAIN';
+overlay.classList.add('active');
+}
+
+function checkCollisions(){
+if(!bird.alive)return;
+for(const p of pipes.list){
+if(bird.x+bird.r>p.x&&bird.x-bird.r<p.x+p.w){
+if(bird.y-bird.r<p.topH||bird.y+bird.r>p.topH+pipes.gap){bird.alive=false;die();return}
+}
+if(!p.passed&&p.x+p.w<bird.x){p.passed=true;score++;scoreEl.textContent=`SCORE: ${score}`}
+}
+}
+
+function initGame(){
+bird=new Bird();pipes.list=[];pipeTimer=0;score=0;frameCount=0;
+scoreEl.textContent='SCORE: 0';overlay.classList.remove('active');state='playing';
+}
+
+function flapAction(){
+if(state==='start'){score=0;initGame();bird.flap()}
+else if(state==='playing'){bird.flap()}
+else if(state==='gameover'){score=0;initGame();bird.flap()}
+}
+
+function update(){
+if(state!=='playing')return;
+frameCount++;
+bird.update();
+pipeTimer++;
+if(pipeTimer>90){pipeTimer=0;spawnPipe()}
+pipes.list.forEach(p=>p.update());
+checkCollisions();
+pipes.list=pipes.list.filter(p=>!p.off());
+}
+
+function draw(){
+ctx.clearRect(0,0,W,H);
+if(state==='playing'||state==='gameover'){
+pipes.list.forEach(p=>p.draw());
+bird.draw();
+ctx.fillStyle='#444';ctx.fillRect(0,H-50,W,50);
+ctx.fillStyle='#555';ctx.fillRect(0,H-50,W,3);
+for(let i=0;i<20;i++){ctx.fillStyle='#666';ctx.fillRect(i*30+frameCount%30,H-52,15,2)}
+}
+}
+
+function loop(){update();draw();animFrame=requestAnimationFrame(loop)}
+
+document.addEventListener('keydown',e=>{
+if(e.code==='Space'||e.code==='Enter'){e.preventDefault();flapAction()}
+});
+document.addEventListener('click',flapAction);
+document.addEventListener('touchstart',e=>{e.preventDefault();flapAction()});
+btnEl.addEventListener('click',flapAction);
+
+function init(){
+hiEl.textContent=`HI: ${hiScore}`;overlay.classList.add('active');loop();
+}
+init();
+</script>
+</body>
+</html>

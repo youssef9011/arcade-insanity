@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>2048</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;font-family:'Press Start 2P',monospace;min-height:100vh;display:flex;justify-content:center;align-items:center;color:#fff;overflow:hidden}
+.container{text-align:center;padding:20px;max-width:450px;width:100%}
+h1{font-size:28px;color:#ffcc00;text-shadow:0 0 10px #ffcc00,0 0 20px #ffcc00,0 0 40px #ffcc00;margin-bottom:10px}
+.stats{display:flex;justify-content:space-between;margin-bottom:12px;font-size:10px;color:#aaa}
+.stats span{color:#0ff;text-shadow:0 0 5px #0ff}
+.board-wrap{position:relative;width:100%;max-width:400px;margin:0 auto;aspect-ratio:1;background:#111122;border:2px solid #333;border-radius:10px;padding:6px}
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%;height:100%;position:relative}
+.cell{background:rgba(255,255,255,.04);border-radius:6px;aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:bold;position:relative;transition:all .1s ease}
+.cell.tile{position:absolute;z-index:2;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:bold;animation:pop .12s ease-out}
+@keyframes pop{0%{transform:scale(0)}50%{transform:scale(1.1)}100%{transform:scale(1)}}
+.overlay-game{display:none;position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(10,10,26,.85);z-index:10;justify-content:center;align-items:center;flex-direction:column;border-radius:10px}
+.overlay-game.show{display:flex}
+.overlay-game h2{font-size:22px;margin-bottom:10px;text-shadow:0 0 20px currentColor}
+.overlay-game p{font-size:9px;color:#aaa;margin-bottom:10px;line-height:1.8}
+.overlay-game .btn{margin-top:5px}
+.btn{background:linear-gradient(135deg,#ffcc00,#ff8800);border:none;color:#0a0a1a;font-family:'Press Start 2P',monospace;font-size:11px;padding:10px 25px;border-radius:8px;cursor:pointer;transition:all .3s;margin-top:10px}
+.btn:hover{transform:scale(1.05);box-shadow:0 0 20px #ffcc00,0 0 40px #ff8800}
+.controls{font-size:8px;color:#555;margin-top:8px}
+@media(max-width:450px){h1{font-size:22px}.cell{font-size:14px}.stats{font-size:8px}.btn{font-size:9px;padding:8px 18px}.board-wrap{padding:4px}.board{gap:4px}}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>2048</h1>
+  <div class="stats">
+    <div>SCORE: <span id="score">0</span></div>
+    <div>BEST: <span id="highScore">0</span></div>
+  </div>
+  <div class="board-wrap">
+    <div class="board" id="board"></div>
+    <div class="overlay-game" id="overlay">
+      <h2 id="overlayTitle" style="color:#ffcc00">YOU WIN!</h2>
+      <p id="overlayMsg"></p>
+      <div class="final-score" id="finalScore" style="color:#ff0;text-shadow:0 0 10px #ff0;font-size:14px;margin:5px 0">Score: 0</div>
+      <button class="btn" id="restartBtn">NEW GAME</button>
+    </div>
+  </div>
+  <button class="btn" id="newGameBtn">NEW GAME</button>
+  <div class="controls">Arrow keys / Swipe to move</div>
+</div>
+<script>
+(function(){
+const board = document.getElementById('board');
+const scoreEl = document.getElementById('score');
+const highScoreEl = document.getElementById('highScore');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlayTitle');
+const overlayMsg = document.getElementById('overlayMsg');
+const finalScoreEl = document.getElementById('finalScore');
+const restartBtn = document.getElementById('restartBtn');
+const newGameBtn = document.getElementById('newGameBtn');
+
+const TILE_COLORS = {
+  2:'#eee',4:'#eec',8:'#eb8',16:'#e75',32:'#e53',64:'#e22',
+  128:'#dd2',256:'#da0',512:'#d80',1024:'#d50',2048:'#f20'
+};
+const TILE_GLOWS = {
+  2:'#eee4',4:'#eec4',8:'#eb84',16:'#e754',32:'#e534',64:'#e224',
+  128:'#dd24',256:'#da04',512:'#d804',1024:'#d504',2048:'#f204'
+};
+
+let grid = Array(4).fill().map(()=>Array(4).fill(0));
+let score = 0;
+let isGameOver = false;
+let hasWon = false;
+let swipeStartX = 0, swipeStartY = 0;
+
+function getHighScore(){return parseInt(localStorage.getItem('game2048_highscore')||'0')}
+function setHighScore(v){localStorage.setItem('game2048_highscore',v)}
+function updateHighScore(){highScoreEl.textContent=getHighScore()}
+
+function emptyCells(){
+  const cells=[];
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++)if(!grid[r][c])cells.push({r,c});
+  return cells;
+}
+
+function addTile(){
+  const cells=emptyCells();
+  if(!cells.length) return false;
+  const {r,c}=cells[Math.floor(Math.random()*cells.length)];
+  grid[r][c]=Math.random()<.9?2:4;
+  return true;
+}
+
+function clone(g){return g.map(r=>[...r])}
+
+function moveLeft(g){
+  let moved=false;
+  const ng=g.map(row=>{
+    const f=row.filter(v=>v);
+    for(let i=0;i<f.length-1;i++){
+      if(f[i]&&f[i]===f[i+1]){f[i]*=2;score+=f[i];f.splice(i+1,1);moved=true}
+    }
+    while(f.length<4)f.push(0);
+    if(row.join(',')!==f.join(','))moved=true;
+    return f;
+  });
+  return {grid:ng,moved};
+}
+
+function rotate(g){
+  const ng=Array(4).fill().map(()=>Array(4).fill(0));
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++)ng[c][3-r]=g[r][c];
+  return ng;
+}
+
+function move(g,dir){
+  let current=g;
+  const rots={up:1,right:2,down:3,left:0};
+  for(let i=0;i<rots[dir];i++)current=rotate(current);
+  let result=moveLeft(current);
+  for(let i=0;i<(4-rots[dir])%4;i++)result.grid=rotate(result.grid);
+  return result;
+}
+
+function canMove(g){
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++){
+    if(!g[r][c])return true;
+    if(c<3&&g[r][c]===g[r][c+1])return true;
+    if(r<3&&g[r][c]===g[r+1][c])return true;
+  }
+  return false;
+}
+
+function render(){
+  board.innerHTML='';
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++){
+    const cell=document.createElement('div');
+    cell.className='cell';
+    cell.style.gridRow=r+1;
+    cell.style.gridColumn=c+1;
+    const v=grid[r][c];
+    if(v){
+      cell.textContent=v;
+      cell.style.background=TILE_COLORS[v]||'#f00';
+      cell.style.color='#0a0a1a';
+      cell.style.fontSize=v>=1000?'12px':v>=100?'16px':'20px';
+      cell.style.boxShadow=`0 0 10px ${TILE_GLOWS[v]||'#f004'},0 0 20px ${TILE_GLOWS[v]||'#f004'}`;
+      cell.style.borderRadius='6px';
+    }
+    board.appendChild(cell);
+  }
+  scoreEl.textContent=score;
+  const best=getHighScore();
+  if(score>best){setHighScore(score);updateHighScore()}
+}
+
+function handleMove(dir){
+  if(isGameOver) return;
+  if(overlay.classList.contains('show')&&!hasWon) return;
+  if(overlay.classList.contains('show')&&hasWon){
+    overlay.classList.remove('show');
+  }
+  const before=clone(grid);
+  const result=move(grid,dir);
+  if(!result.moved) return;
+  grid=result.grid;
+  addTile();
+  render();
+  if(!canMove(grid)){
+    isGameOver=true;
+    const best=getHighScore();
+    if(score>best){setHighScore(score);updateHighScore()}
+    overlayTitle.style.color='#ff4444';
+    overlayTitle.textContent='GAME OVER';
+    overlayMsg.textContent='No moves left!';
+    finalScoreEl.textContent=`Score: ${score}`;
+    overlay.classList.add('show');
+    return;
+  }
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++){
+    if(grid[r][c]===2048&&!hasWon){
+      hasWon=true;
+      overlayTitle.style.color='#ffcc00';
+      overlayTitle.textContent='YOU WIN!';
+      overlayMsg.textContent='You reached 2048! Keep going!';
+      finalScoreEl.textContent=`Score: ${score}`;
+      overlay.classList.add('show');
+      return;
+    }
+  }
+}
+
+function initGame(){
+  grid=Array(4).fill().map(()=>Array(4).fill(0));
+  score=0;
+  isGameOver=false;
+  hasWon=false;
+  overlay.classList.remove('show');
+  addTile();
+  addTile();
+  render();
+}
+
+document.addEventListener('keydown',(e)=>{
+  const map={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'};
+  if(map[e.code]){e.preventDefault();handleMove(map[e.code])}
+});
+
+board.addEventListener('touchstart',(e)=>{
+  const t=e.touches[0];
+  swipeStartX=t.clientX;swipeStartY=t.clientY;
+},{passive:true});
+
+board.addEventListener('touchend',(e)=>{
+  const t=e.changedTouches[0];
+  const dx=t.clientX-swipeStartX,dy=t.clientY-swipeStartY;
+  const adx=Math.abs(dx),ady=Math.abs(dy);
+  if(adx<20&&ady<20)return;
+  if(adx>ady){
+    handleMove(dx>0?'right':'left');
+  } else {
+    handleMove(dy>0?'down':'up');
+  }
+},{passive:true});
+
+restartBtn.addEventListener('click',initGame);
+newGameBtn.addEventListener('click',initGame);
+updateHighScore();
+initGame();
+})();
+</script>
+</body>
+</html>

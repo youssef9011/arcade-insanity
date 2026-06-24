@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Tic-Tac-Toe</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;overflow:hidden;font-family:'Press Start 2P',monospace}
+#wrapper{text-align:center;position:relative}
+h1{color:#fff;font-size:22px;margin-bottom:10px;text-shadow:0 0 10px #fff,0 0 20px #fff}
+#ui{display:flex;justify-content:space-between;align-items:center;padding:10px 5px;color:#fff;font-size:9px}
+#ui span{text-shadow:0 0 5px #fff}
+#board{display:inline-grid;grid-template-columns:repeat(3,90px);gap:4px;padding:10px;border:2px solid #fff;box-shadow:0 0 20px rgba(255,255,255,.2),inset 0 0 20px rgba(255,255,255,.1);background:#0a0a1a}
+.cell{width:90px;height:90px;background:#111;border:1px solid #333;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:40px;font-family:'Press Start 2P',monospace;transition:.15s;user-select:none}
+.cell:hover{background:#1a1a2a;border-color:#fff}
+.cell.x{color:#f44;text-shadow:0 0 15px #f44,0 0 30px #f44}
+.cell.o{color:#44f;text-shadow:0 0 15px #44f,0 0 30px #44f}
+.cell.win{animation:pulse .6s ease-in-out infinite alternate}
+@keyframes pulse{0%{transform:scale(1)}100%{transform:scale(1.1)}}
+.cell.taken{cursor:default}
+.cell.taken:hover{background:#111;border-color:#333}
+#overlay{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;z-index:10;pointer-events:none}
+#overlay.active{pointer-events:auto}
+#overlay h2{color:#fff;font-size:20px;margin-bottom:15px;text-shadow:0 0 10px #fff}
+#overlay p{color:#aaa;font-size:8px;margin-bottom:20px;line-height:2}
+#overlay button{font-family:'Press Start 2P',monospace;font-size:12px;padding:12px 30px;background:0 0;color:#fff;border:2px solid #fff;cursor:pointer;text-shadow:0 0 5px #fff;box-shadow:0 0 10px rgba(255,255,255,.3);transition:.2s}
+#overlay button:hover{background:#fff;color:#0a0a1a;box-shadow:0 0 20px #fff}
+#resetBtn{font-family:'Press Start 2P',monospace;font-size:10px;padding:10px 20px;margin-top:10px;background:0 0;color:#fff;border:1px solid #555;cursor:pointer;transition:.2s}
+#resetBtn:hover{color:#fff;border-color:#fff;box-shadow:0 0 10px rgba(255,255,255,.3)}
+</style>
+</head>
+<body>
+<div id="wrapper">
+<h1>TIC-TAC-TOE</h1>
+<div id="ui">
+<span id="wins">W: 0</span>
+<span id="draws">D: 0</span>
+<span id="losses">L: 0</span>
+</div>
+<div id="board"></div>
+<button id="resetBtn">RESET</button>
+<div id="overlay">
+<h2 id="title">TIC-TAC-TOE</h2>
+<p id="info">You are X &bull; AI is O (unbeatable)</p>
+<button id="btn">PLAY</button>
+</div>
+</div>
+<script>
+const boardEl=document.getElementById('board');
+const winsEl=document.getElementById('wins'),drawsEl=document.getElementById('draws'),lossesEl=document.getElementById('losses');
+const overlay=document.getElementById('overlay'),titleEl=document.getElementById('title'),infoEl=document.getElementById('info'),btnEl=document.getElementById('btn');
+const resetBtn=document.getElementById('resetBtn');
+
+let board,gameActive=true,currentPlayer,gameState='start';
+let wins=parseInt(localStorage.getItem('tttWins'))||0;
+let losses=parseInt(localStorage.getItem('tttLosses'))||0;
+let draws=parseInt(localStorage.getItem('tttDraws'))||0;
+
+function updateScoreUI(){
+winsEl.textContent=`W: ${wins}`;
+lossesEl.textContent=`L: ${losses}`;
+drawsEl.textContent=`D: ${draws}`;
+}
+
+function initBoard(){
+board=[['','',''],['','',''],['','','']];
+currentPlayer='X';gameActive=true;render();overlay.classList.remove('active');gameState='playing';
+}
+
+function render(){
+boardEl.innerHTML='';
+for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+const cell=document.createElement('div');cell.className='cell';
+if(board[r][c]==='X'){cell.classList.add('x','taken');cell.textContent='X'}
+else if(board[r][c]==='O'){cell.classList.add('o','taken');cell.textContent='O'}
+cell.dataset.r=r;cell.dataset.c=c;
+cell.addEventListener('click',()=>handleMove(r,c));
+boardEl.appendChild(cell);
+}}
+
+function handleMove(r,c){
+if(!gameActive||gameState!=='playing'||currentPlayer!=='X'||board[r][c]!=='')return;
+board[r][c]='X';render();
+const result=checkWinner();
+if(result){endGame(result);return}
+if(isDraw()){endGame('draw');return}
+currentPlayer='O';
+setTimeout(aiMove,300);
+}
+
+function aiMove(){
+if(!gameActive||gameState!=='playing')return;
+const move=getBestMove();
+if(!move)return;
+board[move.r][move.c]='O';render();
+const result=checkWinner();
+if(result){endGame(result);return}
+if(isDraw()){endGame('draw');return}
+currentPlayer='X';
+}
+
+function checkWinner(){
+for(let i=0;i<3;i++){
+if(board[i][0]&&board[i][0]===board[i][1]&&board[i][1]===board[i][2])return{player:board[i][0],line:[[i,0],[i,1],[i,2]]};
+if(board[0][i]&&board[0][i]===board[1][i]&&board[1][i]===board[2][i])return{player:board[0][i],line:[[0,i],[1,i],[2,i]]};
+}
+if(board[0][0]&&board[0][0]===board[1][1]&&board[1][1]===board[2][2])return{player:board[0][0],line:[[0,0],[1,1],[2,2]]};
+if(board[0][2]&&board[0][2]===board[1][1]&&board[1][1]===board[2][0])return{player:board[0][2],line:[[2,0],[1,1],[0,2]]};
+return null;
+}
+
+function isDraw(){return board.every(row=>row.every(c=>c!==''))}
+
+function endGame(result){
+gameActive=false;gameState='gameover';
+if(result==='draw'){
+titleEl.textContent="IT'S A DRAW!";
+infoEl.textContent='Good game!';
+draws++;localStorage.setItem('tttDraws',draws);
+}else if(result.player==='X'){
+titleEl.textContent='YOU WIN!';
+infoEl.textContent='Congratulations!';
+wins++;localStorage.setItem('tttWins',wins);
+highlightWin(result.line);
+}else{
+titleEl.textContent='AI WINS!';
+infoEl.textContent='Better luck next time!';
+losses++;localStorage.setItem('tttLosses',losses);
+highlightWin(result.line);
+}
+updateScoreUI();
+btnEl.textContent='PLAY AGAIN';
+overlay.classList.add('active');
+}
+
+function highlightWin(line){
+const cells=boardEl.children;
+for(const [r,c] of line){cells[r*3+c].classList.add('win')}
+}
+
+function getBestMove(){
+let bestScore=-Infinity,bestMove=null;
+for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+if(board[r][c]!=='')continue;
+board[r][c]='O';
+const score=minimax(board,0,false);
+board[r][c]='';
+if(score>bestScore){bestScore=score;bestMove={r,c}}
+}
+return bestMove;
+}
+
+function minimax(board,depth,isMaximizing){
+const result=checkWinner();
+if(result){
+if(result.player==='O')return 10-depth;
+if(result.player==='X')return depth-10;
+}
+if(isDraw())return 0;
+if(isMaximizing){
+let best=-Infinity;
+for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+if(board[r][c]!=='')continue;
+board[r][c]='O';
+best=Math.max(best,minimax(board,depth+1,false));
+board[r][c]='';
+}
+return best;
+}else{
+let best=Infinity;
+for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+if(board[r][c]!=='')continue;
+board[r][c]='X';
+best=Math.min(best,minimax(board,depth+1,true));
+board[r][c]='';
+}
+return best;
+}
+}
+
+resetBtn.addEventListener('click',()=>{
+if(gameState==='playing'||gameState==='gameover'){initBoard()}
+});
+
+btnEl.addEventListener('click',()=>{
+if(gameState==='start'||gameState==='gameover'){initBoard()}
+});
+
+function init(){
+updateScoreUI();overlay.classList.add('active');
+}
+init();
+</script>
+</body>
+</html>

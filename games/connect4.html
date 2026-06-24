@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Connect 4</title>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;overflow:hidden;font-family:'Press Start 2P',monospace;user-select:none}
+.container{text-align:center}
+h1{color:#ff4444;font-size:24px;margin-bottom:15px;text-shadow:0 0 20px #ff4444,0 0 40px #ff444488;letter-spacing:2px}
+.scores{display:flex;justify-content:center;gap:40px;margin-bottom:10px;font-size:12px;color:#ccc}
+.scores span{color:#ff0;text-shadow:0 0 10px #ff0}
+#board{display:inline-grid;grid-template-columns:repeat(7,60px);gap:6px;background:#1122cc;padding:10px;border-radius:12px;box-shadow:0 0 30px #1122cc88,inset 0 0 20px #00000066}
+.cell{width:60px;height:60px;background:#0a0a2a;border-radius:50%;cursor:pointer;transition:all .15s;box-shadow:inset 0 0 10px #00000088}
+.cell:hover{background:#1a1a4a}
+.disc-red{background:radial-gradient(circle at 35% 35%,#ff6666,#cc0000);box-shadow:0 0 15px #ff0000,0 0 30px #ff000066,inset 0 0 10px #ffffff44}
+.disc-yellow{background:radial-gradient(circle at 35% 35%,#ffee66,#ccaa00);box-shadow:0 0 15px #ffdd00,0 0 30px #ffdd0066,inset 0 0 10px #ffffff44}
+#msg{color:#fff;font-size:14px;margin:12px 0;min-height:24px;text-shadow:0 0 10px #fff}
+#reset{padding:10px 25px;font-family:'Press Start 2P',monospace;font-size:12px;background:#333;color:#fff;border:2px solid #666;border-radius:8px;cursor:pointer;transition:all .2s}
+#reset:hover{background:#555;border-color:#aaa;box-shadow:0 0 15px #666}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>CONNECT 4</h1>
+<div class="scores">You: <span id="pScore">0</span> &nbsp; AI: <span id="aiScore">0</span></div>
+<div id="board"></div>
+<div id="msg">Your turn - click a column</div>
+<button id="reset">RESTART</button>
+</div>
+<script>
+const ROWS=6,COLS=7;
+let board,pScore,aiScore,turn,gameOver;
+const pEl=document.getElementById('pScore'),aiEl=document.getElementById('aiScore'),msgEl=document.getElementById('msg'),boardEl=document.getElementById('board');
+function initBoard(){board=Array.from({length:ROWS},()=>Array(COLS).fill(null))}
+function loadScore(){pScore=parseInt(localStorage.getItem('c4p'))||0;aiScore=parseInt(localStorage.getItem('c4ai'))||0;pEl.textContent=pScore;aiEl.textContent=aiScore}
+function saveScore(){localStorage.setItem('c4p',pScore);localStorage.setItem('c4ai',aiScore)}
+function render(){
+boardEl.innerHTML='';
+for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+const cell=document.createElement('div');
+cell.className='cell'+(board[r][c]==='P'?' disc-red':board[r][c]==='AI'?' disc-yellow':'');
+cell.dataset.col=c;
+if(!gameOver&&turn==='P'&&!board[0][c])cell.style.cursor='pointer';
+else cell.style.cursor='default';
+cell.addEventListener('click',()=>clickCol(parseInt(cell.dataset.col)));
+boardEl.appendChild(cell);
+}
+}
+function clickCol(c){
+if(gameOver||turn!=='P')return;
+for(let r=ROWS-1;r>=0;r--){if(!board[r][c]){board[r][c]='P';turn='AI';render();if(checkWin('P')){gameOver=true;msgEl.textContent='You win!';pScore++;saveScore();pEl.textContent=pScore;render();return}
+if(isDraw()){gameOver=true;msgEl.textContent='Draw!';render();return}
+msgEl.textContent='AI thinking...';setTimeout(aiMove,500);return}
+}
+}
+function aiMove(){
+if(gameOver||turn!=='AI')return;
+const col=getBestMove();
+if(col===undefined){gameOver=true;msgEl.textContent='Draw!';render();return}
+for(let r=ROWS-1;r>=0;r--){if(!board[r][col]){board[r][col]='AI';turn='P';render();if(checkWin('AI')){gameOver=true;msgEl.textContent='AI wins!';aiScore++;saveScore();aiEl.textContent=aiScore;render();return}
+if(isDraw()){gameOver=true;msgEl.textContent='Draw!';render();return}
+msgEl.textContent='Your turn';return}
+}
+}
+function getBestMove(){
+let bestScore=-Infinity,bestCols=[];
+for(let c=0;c<COLS;c++){
+if(board[0][c])continue;
+let r=getRow(c);if(r===null)continue;
+board[r][c]='AI';let aiWin=checkWin('AI');board[r][c]=null;
+if(aiWin)return c;
+board[r][c]='P';let pWin=checkWin('P');board[r][c]=null;
+if(pWin)return c;
+let score=0;
+if(c===3)score+=3;
+else if(c===2||c===4)score+=2;
+else if(c===1||c===5)score+=1;
+let centerDist=Math.abs(c-3);
+board[r][c]='AI';
+let aiCount=0;for(let cc=0;cc<COLS;cc++){if(board[r][cc]==='AI')aiCount++}
+board[r][c]=null;
+score+=aiCount*1.5;
+let pCount=0;board[r][c]='P';for(let cc=0;cc<COLS;cc++){if(board[r][cc]==='P')pCount++}
+board[r][c]=null;
+score-=pCount*0.5;
+if(score>bestScore){bestScore=score;bestCols=[c]}
+else if(score===bestScore)bestCols.push(c);
+}
+return bestCols.length?bestCols[Math.floor(Math.random()*bestCols.length)]:undefined;
+}
+function getRow(c){for(let r=ROWS-1;r>=0;r--)if(!board[r][c])return r;return null}
+function checkWin(p){
+for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+if(board[r][c]!==p)continue;
+if(c+3<COLS&&board[r][c+1]===p&&board[r][c+2]===p&&board[r][c+3]===p)return true;
+if(r+3<ROWS&&board[r+1][c]===p&&board[r+2][c]===p&&board[r+3][c]===p)return true;
+if(r+3<ROWS&&c+3<COLS&&board[r+1][c+1]===p&&board[r+2][c+2]===p&&board[r+3][c+3]===p)return true;
+if(r+3<ROWS&&c-3>=0&&board[r+1][c-1]===p&&board[r+2][c-2]===p&&board[r+3][c-3]===p)return true;
+}
+return false;
+}
+function isDraw(){for(let c=0;c<COLS;c++)if(!board[0][c])return false;return true}
+function reset(){
+initBoard();turn='P';gameOver=false;msgEl.textContent='Your turn - click a column';render();
+}
+document.getElementById('reset').addEventListener('click',reset);
+loadScore();reset();
+</script>
+</body>
+</html>

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Pong 2</title>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;overflow:hidden;font-family:'Press Start 2P',monospace;user-select:none}
+.container{text-align:center}
+h1{color:#0ff;font-size:20px;margin-bottom:8px;text-shadow:0 0 20px #0ff,0 0 40px #0ff88}
+canvas{display:block;margin:0 auto;border:2px solid #0ff88;border-radius:8px;box-shadow:0 0 20px #0ff44}
+#msg{color:#fff;font-size:11px;margin:8px 0;min-height:18px;text-shadow:0 0 10px #fff}
+#restart{display:none;margin:8px auto;padding:8px 20px;font-family:'Press Start 2P',monospace;font-size:11px;background:#333;color:#fff;border:2px solid #0ff;border-radius:8px;cursor:pointer}
+#restart:hover{background:#555;box-shadow:0 0 15px #0ff}
+.controls{color:#666;font-size:8px;margin-top:5px;line-height:1.6}
+.controls span{color:#0ff}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>PONG 2</h1>
+<canvas id="game"></canvas>
+<div id="msg">First to 5 wins!</div>
+<button id="restart">PLAY AGAIN</button>
+<div class="controls"><span>P1:</span> W/S &nbsp; <span>P2:</span> Arrow Up/Down</div>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+canvas.width=600;canvas.height=400;
+const PADDLE_W=10,PADDLE_H=80,BALL_R=8,WIN_SCORE=5;
+let p1Y,p2Y,ballX,ballY,ballVX,ballVY;
+let p1Score=0,p2Score=0;
+let state='playing'; // playing, win
+let baseSpeed=5;
+let p1Dir=0,p2Dir=0;
+
+function resetBall(dir){
+ballX=300;ballY=200;
+let angle=(Math.random()*0.8-0.4)+Math.PI/2;
+ballVX=Math.cos(angle)*(dir||(Math.random()<0.5?1:-1))*baseSpeed;
+ballVY=Math.sin(angle)*(Math.random()<0.5?1:-1)*baseSpeed;
+}
+
+function init(){
+p1Y=160;p2Y=160;p1Score=0;p2Score=0;
+resetBall(1);
+state='playing';
+document.getElementById('msg').textContent='First to 5 wins!';
+document.getElementById('restart').style.display='none';
+}
+
+function update(){
+if(state==='win')return;
+p1Y+=p1Dir*5;p1Y=Math.max(0,Math.min(canvas.height-PADDLE_H,p1Y));
+p2Y+=p2Dir*5;p2Y=Math.max(0,Math.min(canvas.height-PADDLE_H,p2Y));
+ballX+=ballVX;ballY+=ballVY;
+if(ballY-BALL_R<0){ballY=BALL_R;ballVY=-ballVY}
+if(ballY+BALL_R>canvas.height){ballY=canvas.height-BALL_R;ballVY=-ballVY}
+if(ballX-BALL_R<PADDLE_W+5&&ballY>p1Y&&ballY<p1Y+PADDLE_H){
+ballX=PADDLE_W+5+BALL_R;
+let hit=(ballY-(p1Y+PADDLE_H/2))/(PADDLE_H/2);
+ballVY=hit*baseSpeed*1.2;
+ballVX=Math.abs(ballVX)*1.1;
+if(Math.abs(ballVX)>12)ballVX=Math.sign(ballVX)*12;
+if(Math.abs(ballVY)>8)ballVY=Math.sign(ballVY)*8;
+}else if(ballX+BALL_R>canvas.width-PADDLE_W-5&&ballY>p2Y&&ballY<p2Y+PADDLE_H){
+ballX=canvas.width-PADDLE_W-5-BALL_R;
+let hit=(ballY-(p2Y+PADDLE_H/2))/(PADDLE_H/2);
+ballVY=hit*baseSpeed*1.2;
+ballVX=-Math.abs(ballVX)*1.1;
+if(Math.abs(ballVX)>12)ballVX=Math.sign(ballVX)*12;
+if(Math.abs(ballVY)>8)ballVY=Math.sign(ballVY)*8;
+}
+if(ballX<0){p2Score++;checkWin();resetBall(-1)}
+if(ballX>canvas.width){p1Score++;checkWin();resetBall(1)}
+render();
+}
+
+function checkWin(){
+if(p1Score>=WIN_SCORE){state='win';document.getElementById('msg').textContent='PLAYER 1 WINS!';document.getElementById('restart').style.display='block'}
+else if(p2Score>=WIN_SCORE){state='win';document.getElementById('msg').textContent='PLAYER 2 WINS!';document.getElementById('restart').style.display='block'}
+else document.getElementById('msg').textContent=p1Score+' - '+p2Score;
+}
+
+function drawNet(){
+ctx.setLineDash([10,10]);ctx.strokeStyle='#0ff44';ctx.lineWidth=2;ctx.shadowColor='#0ff';ctx.shadowBlur=10;
+ctx.beginPath();ctx.moveTo(300,0);ctx.lineTo(300,canvas.height);ctx.stroke();ctx.shadowBlur=0;ctx.setLineDash([]);
+}
+
+function drawScore(){
+ctx.fillStyle='#fff';ctx.font='48px "Press Start 2P",monospace';ctx.textAlign='center';
+ctx.shadowColor='#0ff';ctx.shadowBlur=20;
+ctx.fillText(p1Score,150,70);
+ctx.fillText(p2Score,450,70);
+ctx.shadowBlur=0;
+}
+
+function render(){
+ctx.fillStyle='#0a0a1a';ctx.fillRect(0,0,canvas.width,canvas.height);
+drawNet();drawScore();
+ctx.shadowColor='#ff3366';ctx.shadowBlur=20;
+ctx.fillStyle='#ff3366';ctx.fillRect(15,p1Y,PADDLE_W,PADDLE_H);ctx.shadowBlur=0;
+ctx.shadowColor='#33aaff';ctx.shadowBlur=20;
+ctx.fillStyle='#33aaff';ctx.fillRect(canvas.width-15-PADDLE_W,p2Y,PADDLE_W,PADDLE_H);ctx.shadowBlur=0;
+ctx.shadowColor='#fff';ctx.shadowBlur=20;
+ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ballX,ballY,BALL_R,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+if(state==='win'){
+ctx.fillStyle='#000000aa';ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.fillStyle='#0ff';ctx.font='24px "Press Start 2P",monospace';ctx.textAlign='center';
+ctx.shadowColor='#0ff';ctx.shadowBlur=30;
+ctx.fillText('WINNER!',300,180);
+ctx.shadowBlur=0;
+}
+}
+
+document.addEventListener('keydown',e=>{
+if(e.key==='w'||e.key==='W')p1Dir=-1;
+if(e.key==='s'||e.key==='S')p1Dir=1;
+if(e.key==='ArrowUp')p2Dir=-1;
+if(e.key==='ArrowDown')p2Dir=1;
+});
+document.addEventListener('keyup',e=>{
+if(e.key==='w'||e.key==='W')p1Dir=0;
+if(e.key==='s'||e.key==='S')p1Dir=0;
+if(e.key==='ArrowUp')p2Dir=0;
+if(e.key==='ArrowDown')p2Dir=0;
+});
+
+document.getElementById('restart').addEventListener('click',()=>{init()});
+
+init();
+setInterval(update,1000/60);
+</script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Space Invaders</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;display:flex;justify-content:center;align-items:center;min-height:100vh;overflow:hidden;font-family:'Press Start 2P',monospace}
+#game-wrapper{text-align:center;position:relative}
+h1{color:#0f0;font-size:24px;margin-bottom:10px;text-shadow:0 0 10px #0f0,0 0 20px #0f0}
+canvas{display:block;margin:0 auto;border:2px solid #0f0;box-shadow:0 0 20px rgba(0,255,0,.3),inset 0 0 20px rgba(0,255,0,.1);background:#0a0a1a;cursor:none}
+#ui{display:flex;justify-content:space-between;align-items:center;padding:10px 5px;color:#0f0;font-size:10px}
+#ui span{text-shadow:0 0 5px #0f0}
+#overlay{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;z-index:10;pointer-events:none}
+#overlay.active{pointer-events:auto}
+#overlay h2{color:#fff;font-size:20px;margin-bottom:15px;text-shadow:0 0 10px #fff}
+#overlay p{color:#aaa;font-size:8px;margin-bottom:20px;line-height:2}
+#overlay button{font-family:'Press Start 2P',monospace;font-size:12px;padding:12px 30px;background:0 0;color:#0f0;border:2px solid #0f0;cursor:pointer;text-shadow:0 0 5px #0f0;box-shadow:0 0 10px rgba(0,255,0,.3);transition:.2s}
+#overlay button:hover{background:#0f0;color:#0a0a1a;box-shadow:0 0 20px #0f0}
+.lives{color:#f00;font-size:14px;text-shadow:0 0 5px #f00,0 0 10px #f00}
+</style>
+</head>
+<body>
+<div id="game-wrapper">
+<h1>SPACE INVADERS</h1>
+<div id="ui">
+<span id="score">SCORE: 0</span>
+<span id="lives" class="lives">LIVES: 3</span>
+<span id="hi-score">HI: 0</span>
+</div>
+<canvas id="game" width="600" height="480"></canvas>
+<div id="overlay">
+<h2 id="overlay-title">SPACE INVADERS</h2>
+<p id="overlay-text">Arrow Keys / A,D to move<br>SPACE to shoot</p>
+<button id="overlay-btn">START GAME</button>
+</div>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const overlay=document.getElementById('overlay'),overlayTitle=document.getElementById('overlay-title'),overlayText=document.getElementById('overlay-text'),overlayBtn=document.getElementById('overlay-btn');
+const scoreEl=document.getElementById('score'),livesEl=document.getElementById('lives'),hiEl=document.getElementById('hi-score');
+
+const W=600,H=480;
+let state='start',score=0,lives=3,wave=1,hiScore=parseInt(localStorage.getItem('invadersHi'))||0;
+let keys={},lastShot=0,lastAlienShot=0,animFrame;
+
+class Player{constructor(){this.w=40;this.h=20;this.x=W/2-20;this.y=H-40;this.speed=5;this.shootCooldown=300}
+update(){
+if(keys['ArrowLeft']||keys['KeyA'])this.x=Math.max(10,this.x-this.speed);
+if(keys['ArrowRight']||keys['KeyD'])this.x=Math.min(W-50,this.x+this.speed);
+}
+draw(){ctx.fillStyle='#44f';ctx.shadowColor='#44f';ctx.shadowBlur=15;ctx.fillRect(this.x,this.y,this.w,this.h);
+ctx.fillRect(this.x+10,this.y-8,5,8);ctx.fillRect(this.x+25,this.y-8,5,8);
+ctx.shadowBlur=0;}}
+
+class Bullet{constructor(x,y,dy,color){this.x=x;this.y=y;this.dy=dy;this.w=3;this.h=10;this.color=color}
+update(){this.y+=this.dy}
+draw(){ctx.fillStyle=this.color;ctx.shadowColor=this.color;ctx.shadowBlur=10;ctx.fillRect(this.x-1,this.y,3,10);ctx.shadowBlur=0;}
+off(){return this.y<0||this.y>H}}
+
+class Alien{constructor(x,y,row){this.x=x;this.y=y;this.w=30;this.h=20;this.row=row;this.alive=true;this.dir=1;this.amplitude=0;this.baseX=x}
+update(speed){if(!this.alive)return;
+this.amplitude+=0.02*speed;
+this.x=this.baseX+Math.sin(this.amplitude)*2;
+}
+draw(){if(!this.alive)return;
+const g=120+this.row*30;
+ctx.fillStyle=`rgb(0,${g},0)`;ctx.shadowColor='#0f0';ctx.shadowBlur=12;
+ctx.beginPath();ctx.arc(this.x+15,this.y+10,12,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#0a0a1a';ctx.beginPath();ctx.arc(this.x+8,this.y+8,3,0,Math.PI*2);ctx.fill();
+ctx.beginPath();ctx.arc(this.x+22,this.y+8,3,0,Math.PI*2);ctx.fill();
+ctx.shadowBlur=0;}}
+
+const ROWS=5,COLS=11,alienSpacingX=45,alienSpacingY=35,alienStartX=60,alienStartY=50;
+let aliens=[],bullets=[],alienBullets=[],player,pauseAlienShoot=false;
+let alienDir=1,alienDropTimer=0,alienSpeed=1,alienMoveTimer=0;
+
+function initGame(){
+player=new Player();bullets=[];alienBullets=[];aliens=[];
+for(let r=0;r<ROWS;r++)
+for(let c=0;c<COLS;c++)
+aliens.push(new Alien(alienStartX+c*alienSpacingX,alienStartY+r*alienSpacingY,r));
+alienDir=1;alienSpeed=1+wave*0.15;alienDropTimer=0;alienMoveTimer=0;pauseAlienShoot=false;
+state='playing';overlay.classList.remove('active');
+}
+
+function shoot(){const now=Date.now();
+if(now-lastShot<player.shootCooldown)return;
+lastShot=now;bullets.push(new Bullet(player.x+20,player.y-8,-6,'#0ff'));
+}
+
+function alienShoot(){const alive=aliens.filter(a=>a.alive);
+if(!alive.length)return;
+const shooter=alive[Math.floor(Math.random()*alive.length)];
+alienBullets.push(new Bullet(shooter.x+15,shooter.y+20,3,'#f44'));
+}
+
+function moveAliens(){
+const leftMost=Math.min(...aliens.filter(a=>a.alive).map(a=>a.x),999);
+const rightMost=Math.max(...aliens.filter(a=>a.alive).map(a=>a.x+30),-1);
+if(rightMost>=W-20){alienDir=-1;alienDropTimer=15}
+else if(leftMost<=20){alienDir=1;alienDropTimer=15}
+const alive=aliens.filter(a=>a.alive);
+if(alienDropTimer>0){alienDropTimer--;
+alive.forEach(a=>a.y+=8);
+}else{alive.forEach(a=>{a.baseX+=alienDir*alienSpeed*0.5;a.x=a.baseX})}
+}
+
+function updateAliens(){
+aliens.forEach(a=>a.update(alienSpeed));
+alienMoveTimer++;
+if(alienMoveTimer>=Math.max(10,30-alienSpeed*2)){alienMoveTimer=0;moveAliens()}
+if(!pauseAlienShoot&&Math.random()<0.015*alienSpeed*0.5)alienShoot();
+}
+
+function checkCollisions(){
+for(let i=bullets.length-1;i>=0;i--){
+const b=bullets[i];let hit=false;
+for(const a of aliens){
+if(!a.alive)continue;
+if(b.x+2>a.x&&b.x-2<a.x+30&&b.y>a.y&&b.y<a.y+20){
+a.alive=false;hit=true;const pts=(5-a.row)*10*Math.max(1,wave);
+score+=pts;updateUI();break;
+}}
+if(hit||b.off())bullets.splice(i,1);
+}
+const aliveCount=aliens.filter(a=>a.alive).length;
+if(aliveCount===0){wave++;initGame();player.y=H-40;return}
+}
+
+function checkPlayerHit(){
+for(let i=alienBullets.length-1;i>=0;i--){
+const b=alienBullets[i];
+if(b.x+2>player.x&&b.x-2<player.x+40&&b.y>player.y&&b.y<player.y+20){
+alienBullets.splice(i,1);playerHit();return;
+}}
+for(const a of aliens){
+if(!a.alive)continue;
+if(a.x+30>player.x&&a.x<player.x+40&&a.y+20>player.y&&a.y<player.y+20){playerHit();return}
+}
+}
+
+function playerHit(){
+lives--;updateUI();
+if(lives<=0){gameOver();return}
+player=new Player();pauseAlienShoot=true;
+setTimeout(()=>{pauseAlienShoot=false},1500);
+}
+
+function gameOver(){
+state='gameover';
+if(score>hiScore){hiScore=score;localStorage.setItem('invadersHi',hiScore)}
+overlayTitle.textContent='GAME OVER';
+overlayText.innerHTML=`Score: ${score}<br>Wave: ${wave}`;
+overlayBtn.textContent='PLAY AGAIN';
+overlay.classList.add('active');
+}
+
+function updateUI(){
+scoreEl.textContent=`SCORE: ${score}`;
+livesEl.textContent=`LIVES: ${'♥'.repeat(Math.max(0,lives))}`;
+hiEl.textContent=`HI: ${hiScore}`;
+}
+
+function update(){
+if(state!=='playing')return;
+player.update();updateAliens();checkCollisions();checkPlayerHit();
+bullets.forEach(b=>b.update());alienBullets.forEach(b=>b.update());
+}
+
+function draw(){
+ctx.clearRect(0,0,W,H);
+if(state==='playing'||state==='gameover'){
+player.draw();aliens.forEach(a=>a.draw());bullets.forEach(b=>b.draw());alienBullets.forEach(b=>b.draw());
+}
+ctx.shadowBlur=0;
+}
+
+function loop(){update();draw();animFrame=requestAnimationFrame(loop)}
+
+document.addEventListener('keydown',e=>{keys[e.code]=true;
+if(e.code==='Space'&&state==='playing'){e.preventDefault();shoot()}
+if(e.code==='Space'&&state==='start'){e.preventDefault();initGame()}
+if(e.code==='Space'&&state==='gameover'){e.preventDefault();score=0;lives=3;wave=1;initGame()}
+});
+document.addEventListener('keyup',e=>{keys[e.code]=false});
+
+canvas.addEventListener('click',e=>{
+if(state==='start'){initGame();return}
+if(state==='gameover'){score=0;lives=3;wave=1;initGame();return}
+if(state==='playing')shoot();
+});
+
+canvas.addEventListener('touchstart',e=>{
+e.preventDefault();
+if(state==='start'){initGame();return}
+if(state==='gameover'){score=0;lives=3;wave=1;initGame();return}
+if(state==='playing')shoot();
+});
+
+overlayBtn.addEventListener('click',()=>{
+if(state==='start'||state==='gameover'){
+if(state==='gameover'){score=0;lives=3;wave=1}
+initGame();
+}
+});
+
+function init(){
+hiEl.textContent=`HI: ${hiScore}`;
+overlayTitle.textContent='SPACE INVADERS';
+overlayText.innerHTML='Arrow Keys / A,D to move<br>SPACE to shoot';
+overlayBtn.textContent='START GAME';
+overlay.classList.add('active');
+updateUI();loop();
+}
+init();
+</script>
+</body>
+</html>
